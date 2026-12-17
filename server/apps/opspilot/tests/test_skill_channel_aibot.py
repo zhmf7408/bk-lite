@@ -677,6 +677,26 @@ class TestAibotTasks:
         assert roles == ["user", "assistant"]
         assert list(conv.messages.order_by("id").values_list("content", flat=True)) == ["问", "答"]
 
+    def test_execute_im_sync_records_one_usage_line(self):
+        from apps.opspilot.models import SkillRequestLog
+        from apps.opspilot.services.skill_channel_chat_service import execute_skill_channel_im_sync
+
+        skill = _skill()
+        ch = _aibot_channel(skill)
+        usage = {"prompt_tokens": 11, "completion_tokens": 4, "total_tokens": 15}
+        with patch(
+            "apps.opspilot.services.chat_service.chat_service.chat",
+            return_value={"content": "答", "usage": usage, "llm_call_count": 1},
+        ):
+            text = execute_skill_channel_im_sync(channel=ch, user_message="问", external_user_id="user-usage")
+
+        assert text == "答"
+        logged = SkillRequestLog.objects.get(skill_id=skill.id)
+        assert logged.response_detail["usage"] == usage
+        assert logged.response_detail["llm_call_count"] == 1
+        assert logged.response_detail["response"] == "答"
+        assert "11" not in text
+
     def test_execute_im_sync_appends_download_link(self, monkeypatch):
         from apps.opspilot.services.skill_channel_chat_service import execute_skill_channel_im_sync
 

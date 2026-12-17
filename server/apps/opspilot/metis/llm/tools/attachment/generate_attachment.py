@@ -5,10 +5,9 @@ from typing import Literal
 
 from django.core.cache import cache
 from django.utils.html import strip_tags
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.models import WorkflowAttachmentAsset
 from apps.opspilot.services.attachment_web import render_web_attachment
 from apps.opspilot.services.workflow_attachment_service import (

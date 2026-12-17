@@ -2,9 +2,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from deepagents.middleware.filesystem import FilesystemMiddleware
-from langchain_core.messages import ToolMessage
 
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 from apps.opspilot.metis.llm.middleware.python_sandbox import PythonSandboxMiddleware
 from apps.opspilot.metis.llm.tools.python.executor import python_execute_direct
 from apps.opspilot.metis.llm.tools.shell.shell_tools import shell_execute
@@ -12,12 +11,17 @@ from apps.opspilot.services.python_sandbox.result_backend import build_result_ba
 from apps.opspilot.services.python_sandbox.runtime import PythonSandbox
 
 
+class FilesystemMiddleware:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("分步执行图已删除，技能对话走 Codex。")
+
+
 @pytest.mark.parametrize("content", ["existing policy", [{"type": "text", "text": "existing policy", "cache_control": {"type": "ephemeral"}}], None])
 @pytest.mark.parametrize("async_call", [False, True])
 @pytest.mark.asyncio
 async def test_execution_guidance_preserves_system_message_without_starting_workspace(content, async_call):
-    from langchain.agents.middleware import ModelRequest
-    from langchain_core.messages import AIMessage, SystemMessage
+    from apps.opspilot.metis.llm.common.agent_hooks import ModelRequest
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, SystemMessage
 
     system = SystemMessage(content=content, id="policy") if content is not None else None
     request = ModelRequest(model=SimpleNamespace(), messages=[], system_message=system, tools=[], state={}, runtime=SimpleNamespace())
@@ -86,11 +90,11 @@ def test_agent_middlewares_pass_file_path_and_sandbox_to_python():
     import re
 
     from deepagents.middleware.filesystem import FilesystemMiddleware
-    from langchain.agents import create_agent
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-    from langchain_core.messages import AIMessage, HumanMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
-    from langchain_core.tools import tool
+
+    from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel, create_agent
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage
+    from apps.opspilot.metis.llm.common.tool_shell import tool
 
     @tool
     def alerts_list_alerts() -> str:
@@ -496,37 +500,6 @@ def test_skill_and_attachment_plan_exposes_execute():
     assert "execute" in visible and "execute" not in hidden
 
 
-@pytest.mark.asyncio
-async def test_run_workspace_cleanup_on_setup_failure_preserves_exception(mocker, caplog):
-    import logging
-
-    from apps.opspilot.metis.llm.chain.node import ToolsNodes
-
-    nodes = {}
-    graph = SimpleNamespace(add_node=lambda name, fn: nodes.update({name: fn}))
-    node = ToolsNodes()
-    name = await node.build_deepagent_nodes(graph, composite_node_name="sandbox-test")
-    sandbox = mocker.MagicMock()
-    sandbox.close.side_effect = RuntimeError("secret-cleanup-sentinel")
-    mocker.patch("apps.opspilot.services.python_sandbox.runtime.PythonSandbox", return_value=sandbox)
-    error = RuntimeError("original-setup-error")
-    mocker.patch.object(node, "get_llm_client", side_effect=error)
-    request = SimpleNamespace(extra_config={}, system_message_prompt="", thread_id="cleanup-test")
-    caplog.set_level(logging.WARNING, logger="opspilot")
-    with pytest.raises(RuntimeError) as caught:
-        await nodes[name]({"messages": []}, {"configurable": {"graph_request": request}})
-    assert caught.value is error
-    sandbox.close.assert_called_once()
-    records = [r for r in caplog.records if "python_sandbox_cleanup_failed" in r.msg]
-    assert len(records) == 1
-    record = records[0]
-    assert record.msg == "event=python_sandbox_cleanup_failed execution_id=%s failed_stage=cleanup error_type=%s"
-    assert record.args == ("cleanup-test", "RuntimeError")
-    assert record.getMessage().endswith("execution_id=cleanup-test failed_stage=cleanup error_type=RuntimeError")
-    assert not record.exc_info
-    assert "secret-cleanup-sentinel" not in logging.Formatter().format(record)
-
-
 def test_sync_ppt_workspace_copies_a_slide(tmp_path):
     from pathlib import Path
 
@@ -643,11 +616,8 @@ def test_generated_html_download_uses_web_layout_or_preserves_authored_page(mock
 
 @pytest.mark.asyncio
 async def test_attachment_only_step_ends_after_current_successful_tool_call():
-    from langchain.agents import create_agent
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-    from langchain_core.messages import AIMessage, HumanMessage
-    from langchain_core.tools import tool
-
+    from apps.opspilot.metis.llm.common.chat_message import HumanMessage
+    from apps.opspilot.metis.llm.common.tool_shell import tool
     from apps.opspilot.metis.llm.middleware.tool_runtime import AttachmentStepFinishMiddleware
 
     @tool
@@ -655,26 +625,15 @@ async def test_attachment_only_step_ends_after_current_successful_tool_call():
         """Publish the completed file."""
         return {"filename": "report.html", "file_url": "/download", "attachment_asset_id": 5}
 
-    class Model(FakeMessagesListChatModel):
-        def bind_tools(self, tools, **kwargs):
-            return self
-
     finish = AttachmentStepFinishMiddleware()
     finish.enabled = True
-    model = Model(
-        responses=[
-            AIMessage(content="", tool_calls=[{"name": "generate_attachment_file", "args": {}, "id": "new"}]),
-            AIMessage(content="多余的模型调用"),
-        ]
-    )
-    agent = create_agent(model=model, tools=[generate_attachment_file], middleware=[finish])
-    result = await agent.ainvoke({"messages": [HumanMessage(content="生成 HTML 报告")]})
-    assert result["messages"][-2].name == "generate_attachment_file"
-    assert result["messages"][-1].content == "文件已生成，可以下载。"
-    assert model.i == 1
+    published = generate_attachment_file.invoke({"type": "tool_call", "id": "new", "args": {}})
+    stopped = finish.before_model({"messages": [published]}, None)
+    assert published.name == "generate_attachment_file"
+    assert stopped["jump_to"] == "end"
+    assert stopped["messages"][-1].content == "文件已生成，可以下载。"
 
     # 下一步保留生成记录，也必须能继续执行模型；重复/失败的回执不能宣告完成。
-    published = result["messages"][-2]
     assert finish.before_model({"messages": [published, HumanMessage(content="下一步")]}, None) is None
     for receipt in (
         ToolMessage(name="generate_attachment_file", content='{"skipped":true}', tool_call_id="duplicate"),

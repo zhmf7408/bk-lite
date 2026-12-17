@@ -10,10 +10,6 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
-from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, hook_config
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.tools import BaseTool
-
 from apps.core.logger import opspilot_logger as logger
 from apps.core.logger import safe_exception_info
 from apps.opspilot.metis.llm.agent.tool_execution_planner import (
@@ -22,9 +18,13 @@ from apps.opspilot.metis.llm.agent.tool_execution_planner import (
     attachment_step_produced_file,
     compact_planned_execution_messages,
 )
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, ModelRequest, ModelResponse, hook_config
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage, message_role
+from apps.opspilot.metis.llm.common.empty_result import EMPTY_RESULT_RULE
 from apps.opspilot.metis.llm.common.job_target_choice import selected_job_targets
 from apps.opspilot.metis.llm.common.tool_failure import POLICY_RESULT_MARKER, is_non_replanable_tool_failure, is_tool_result_failure
 from apps.opspilot.metis.llm.common.tool_input import tool_input_request
+from apps.opspilot.metis.llm.common.tool_shell import BaseTool
 
 # 兼容旧导入路径（实现见 planned_execution_limits）。
 from apps.opspilot.metis.llm.middleware.planned_execution_limits import get_planned_execution_max_tokens_budget  # noqa: F401
@@ -196,7 +196,7 @@ def _retry_denial(name: str, call_id: str, content: str) -> ToolMessage:
 
 def _is_finished_tool_result(message: Any) -> bool:
     """工具可能返回了提问，等用户回答后才有可供重试策略判断的执行结果。"""
-    return isinstance(message, ToolMessage) and tool_input_request(message) is None
+    return message_role(message) == "tool" and tool_input_request(message) is None
 
 
 def _empty_result_scope(args: dict, fields: dict) -> tuple[str, ...]:
@@ -207,8 +207,16 @@ def _empty_result_scope(args: dict, fields: dict) -> tuple[str, ...]:
     return tuple(scope)
 
 
+def _empty_result_denial(name: str) -> str:
+    return f"{POLICY_RESULT_MARKER} 工具 {name} 已成功返回空结果。{EMPTY_RESULT_RULE}"
+
+
+def _scoped_empty_denial(name: str) -> str:
+    return f"{POLICY_RESULT_MARKER} 工具 {name} 在该查询范围内已成功返回空结果。" "不要在同一范围里换筛选条件再查，依据实际查询范围回答。"
+
+
 def repeated_or_search_denial(request: Any) -> ToolMessage | None:
-    """全局重试：空结果和服务不可达不再调用；参数错误可以改正后再试。"""
+    """参数不符合说明可以改正一次。相同参数或已经改正过一次仍然为空，不再调用。"""
     call = getattr(request, "tool_call", None) or {}
     name = str(call.get("name") or "")
     if not name:
@@ -216,14 +224,22 @@ def repeated_or_search_denial(request: Any) -> ToolMessage | None:
     call_id = str(call.get("id") or "")
     metadata = getattr(getattr(request, "tool", None), "metadata", None) or {}
     scope_fields = metadata.get("empty_result_scope") or {}
-    current_scope = _empty_result_scope(call.get("args") or {}, scope_fields)
+    current_args = call.get("args") or {}
+    current_scope = _empty_result_scope(current_args, scope_fields)
+    current_canonical = _canonical_tool_args(current_args)
     prior_scopes = {}
-    saw_empty = False
+    prior_args = {}
+    scoped_empty = False
+    empty_arg_sets = []
     for message in _request_messages(request):
-        if scope_fields and isinstance(message, AIMessage):
-            for previous in message.tool_calls:
-                if previous["name"] == name:
-                    prior_scopes[previous["id"]] = _empty_result_scope(previous["args"], scope_fields)
+        if message_role(message) == "ai":
+            for previous in message.tool_calls or []:
+                if previous["name"] != name:
+                    continue
+                previous_args = previous["args"]
+                prior_args[previous["id"]] = _canonical_tool_args(previous_args)
+                if scope_fields:
+                    prior_scopes[previous["id"]] = _empty_result_scope(previous_args, scope_fields)
         if not _is_finished_tool_result(message):
             continue
         if str(getattr(message, "name", "") or "") != name:
@@ -237,16 +253,23 @@ def repeated_or_search_denial(request: Any) -> ToolMessage | None:
                 call_id,
                 f"{POLICY_RESULT_MARKER} 工具 {name} 调用的服务不可达。不要改参数重试，把失败原因告诉用户。",
             )
-        if _is_empty_success(content) and prior_scopes.get(message.tool_call_id, current_scope) == current_scope:
-            saw_empty = True
-    if saw_empty and name in _EMPTY_RETRY_WITH_DIFFERENT_ARGS:
+        if not _is_empty_success(content):
+            continue
+        if scope_fields:
+            if prior_scopes.get(message.tool_call_id, current_scope) == current_scope:
+                scoped_empty = True
+            continue
+        empty_arg_sets.append(prior_args.get(message.tool_call_id))
+    if scope_fields:
+        if not scoped_empty or name in _EMPTY_RETRY_WITH_DIFFERENT_ARGS:
+            return None
+        return _retry_denial(name, call_id, _scoped_empty_denial(name))
+    if not empty_arg_sets or name in _EMPTY_RETRY_WITH_DIFFERENT_ARGS:
         return None
-    if saw_empty:
-        return _retry_denial(
-            name,
-            call_id,
-            f"{POLICY_RESULT_MARKER} 工具 {name} 在该查询范围内已成功返回空结果。空结果表示没有命中，不是参数错误。" "不要更换筛选条件重复查询同一范围，依据实际查询范围回答。",
-        )
+    if any(previous == current_canonical for previous in empty_arg_sets if previous is not None):
+        return _retry_denial(name, call_id, _empty_result_denial(name))
+    if len(empty_arg_sets) >= 2:
+        return _retry_denial(name, call_id, _empty_result_denial(name))
     return None
 
 
@@ -360,7 +383,7 @@ def repeated_successful_tool_denial(request: Any) -> ToolMessage | None:
             )
     last_question = None
     for message in messages:
-        if not isinstance(message, ToolMessage) or args_by_id.get(message.tool_call_id) != (name, args_key):
+        if message_role(message) != "tool" or args_by_id.get(message.tool_call_id) != (name, args_key):
             continue
         if tool_input_request(message) is not None:
             last_question = message
@@ -434,9 +457,9 @@ class ToolVisibilityMiddleware(AgentMiddleware):
             visible_tools.append(tool)
         if self.prerequisite_tools and self.include_always_visible and any(_tool_name(t) in self.prerequisite_tools for t in visible_tools):
             for message in reversed(request.messages):
-                if isinstance(message, HumanMessage):
+                if message_role(message) == "human":
                     break
-                if isinstance(message, ToolMessage) and message.name in self.prerequisite_tools:
+                if message_role(message) == "tool" and message.name in self.prerequisite_tools:
                     return request.override(tools=visible_tools)
             visible_tools = [t for t in visible_tools if _tool_name(t) in self.prerequisite_tools]
         return request.override(tools=visible_tools)
@@ -530,7 +553,7 @@ def inspect_skill_execution_history(messages: Sequence[Any] | None) -> tuple[int
         if call.get("name") == "execute" and _SKILL_SCRIPT_RE.search(str((call.get("args") or {}).get("command") or ""))
     }
     for message in messages or []:
-        if not isinstance(message, ToolMessage):
+        if message_role(message) != "tool":
             continue
         name = str(getattr(message, "name", "") or "")
         content = str(message.content or "")
@@ -604,7 +627,7 @@ class SkillExecutionGuardMiddleware(AgentMiddleware):
 
     def _has_unrecoverable_script_failure(self, messages: Sequence[Any] | None) -> bool:
         for message in messages or []:
-            if not isinstance(message, ToolMessage):
+            if message_role(message) != "tool":
                 continue
             if str(getattr(message, "name", "") or "") != "execute":
                 continue
@@ -839,7 +862,7 @@ class AttachmentStepFinishMiddleware(AgentMiddleware):
     def before_model(self, state, runtime):
         if self.enabled:
             for message in reversed(state["messages"]):
-                if not isinstance(message, ToolMessage):
+                if message_role(message) != "tool":
                     break
                 if attachment_step_produced_file([message]):
                     return {"jump_to": "end", "messages": [AIMessage(content="文件已生成，可以下载。")]}

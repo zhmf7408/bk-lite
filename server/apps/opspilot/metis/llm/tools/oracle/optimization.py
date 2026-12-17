@@ -1,20 +1,11 @@
 """Oracle优化建议工具"""
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 import oracledb
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
-from apps.opspilot.metis.llm.tools.oracle.connection import (
-    build_oracle_normalized_from_runnable,
-    get_oracle_connection_from_item,
-)
-from apps.opspilot.metis.llm.tools.oracle.utils import (
-    calculate_percentage,
-    execute_readonly_query,
-    format_size,
-    safe_json_dumps,
-)
+from apps.opspilot.metis.llm.tools.oracle.connection import build_oracle_normalized_from_runnable, get_oracle_connection_from_item
+from apps.opspilot.metis.llm.tools.oracle.utils import calculate_percentage, execute_readonly_query, format_size, safe_json_dumps
 
 
 @tool()
@@ -86,11 +77,7 @@ def check_tablespace_usage(instance_name: str = None, instance_id: str = None, c
                             "autoextensible": autoextensible,
                             "severity": severity,
                             "message": f"表空间 {row.get('TABLESPACE_NAME')} 使用率已达 {usage_pct}%"
-                            + (
-                                f"，已开启自动扩展，最大空间使用率 {max_usage_pct}%"
-                                if autoextensible == "YES"
-                                else "，未开启自动扩展，建议扩容或清理"
-                            ),
+                            + (f"，已开启自动扩展，最大空间使用率 {max_usage_pct}%" if autoextensible == "YES" else "，未开启自动扩展，建议扩容或清理"),
                         }
                     )
 
@@ -365,9 +352,7 @@ def check_configuration_tuning(instance_name: str = None, instance_id: str = Non
                 )
 
             # PGA 自动调优检查
-            pga_target = int(
-                param_map.get("pga_aggregate_target", {}).get("VALUE") or 0
-            )
+            pga_target = int(param_map.get("pga_aggregate_target", {}).get("VALUE") or 0)
             if memory_target == 0:
                 if pga_target > 0:
                     recommendations.append(
@@ -411,8 +396,7 @@ def check_configuration_tuning(instance_name: str = None, instance_id: str = Non
                             "item": "缓冲区缓存命中率",
                             "current_value": f"{hit_pct}%",
                             "severity": severity,
-                            "message": f"缓冲区缓存命中率为 {hit_pct}%"
-                            + ("" if hit_pct >= 95 else "，低于95%推荐值，建议增大 db_cache_size 或 sga_target"),
+                            "message": f"缓冲区缓存命中率为 {hit_pct}%" + ("" if hit_pct >= 95 else "，低于95%推荐值，建议增大 db_cache_size 或 sga_target"),
                         }
                     )
             except oracledb.Error:
@@ -427,9 +411,7 @@ def check_configuration_tuning(instance_name: str = None, instance_id: str = Non
                 sp_result = execute_readonly_query(conn, shared_pool_query)
                 if sp_result:
                     free_mem = int(sp_result[0].get("BYTES") or 0)
-                    shared_pool_size = int(
-                        param_map.get("shared_pool_size", {}).get("VALUE") or 0
-                    )
+                    shared_pool_size = int(param_map.get("shared_pool_size", {}).get("VALUE") or 0)
                     if shared_pool_size > 0:
                         free_pct = calculate_percentage(free_mem, shared_pool_size)
                     else:
@@ -492,11 +474,7 @@ def check_configuration_tuning(instance_name: str = None, instance_id: str = Non
                     SELECT COUNT(*) AS CNT FROM v$process
                     """
                     active_result = execute_readonly_query(conn, active_query)
-                    active_count = (
-                        int(active_result[0].get("CNT") or 0)
-                        if active_result
-                        else 0
-                    )
+                    active_count = int(active_result[0].get("CNT") or 0) if active_result else 0
                     usage_pct = calculate_percentage(active_count, processes_val)
                     severity = "info" if usage_pct < 80 else ("warning" if usage_pct < 90 else "critical")
                     recommendations.append(

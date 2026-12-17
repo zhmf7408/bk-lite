@@ -1,9 +1,8 @@
 from typing import Any, Dict, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from redis.exceptions import RedisError
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import build_redis_normalized_from_runnable, get_redis_connection_from_item
 from apps.opspilot.metis.llm.tools.redis.utils import build_error_response, build_success_response
@@ -103,9 +102,7 @@ def redis_xrevrange(
 
 
 @tool()
-def redis_xdel(
-    key: str, entry_id: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_xdel(key: str, entry_id: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """删除 Redis stream 指定消息。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

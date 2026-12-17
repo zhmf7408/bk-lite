@@ -4,11 +4,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Annotated, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from pydantic import Field
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.mlops.bindings import binding_for, resolve_bound_serving
 from apps.opspilot.metis.llm.tools.mlops.monitor_store import cached_monitor_metrics, execution_id_from_config, latest_monitor_metric_query
 from apps.opspilot.metis.llm.tools.mlops.reshape import DEFAULT_TIMEZONE, prepare_series, summarize_prediction

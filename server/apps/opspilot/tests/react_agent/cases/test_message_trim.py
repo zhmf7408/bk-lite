@@ -12,6 +12,8 @@ Tests trim_messages utility directly:
 import sys
 import types
 
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
 for _mod_name in ("oracledb", "pyodbc"):
     sys.modules.setdefault(_mod_name, types.ModuleType(_mod_name))
 
@@ -22,8 +24,6 @@ sys.modules.setdefault("falkordb", _falkordb)
 _falkordb_asyncio = types.ModuleType("falkordb.asyncio")
 _falkordb_asyncio.FalkorDB = type("FalkorDB", (), {})
 sys.modules.setdefault("falkordb.asyncio", _falkordb_asyncio)
-
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage  # noqa: E402
 
 from apps.opspilot.metis.llm.chain.entity import MessageTrimConfig  # noqa: E402
 from apps.opspilot.metis.llm.chain.message_trim import trim_messages  # noqa: E402

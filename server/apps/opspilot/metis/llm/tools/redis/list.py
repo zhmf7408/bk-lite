@@ -1,18 +1,15 @@
 from typing import Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from redis.exceptions import RedisError
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import build_redis_normalized_from_runnable, get_redis_connection_from_item
 from apps.opspilot.metis.llm.tools.redis.utils import build_error_response, build_success_response
 
 
 @tool()
-def redis_lpush(
-    key: str, value: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_lpush(key: str, value: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """向 Redis list 左侧压入一个元素。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -49,9 +46,7 @@ def redis_lrange(
 
 
 @tool()
-def redis_rpush(
-    key: str, value: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_rpush(key: str, value: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """向 Redis list 右侧压入一个元素。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -111,9 +106,7 @@ def redis_llen(key: str, instance_name: Optional[str] = None, instance_id: Optio
 
 
 @tool()
-def redis_lindex(
-    key: str, index: int, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_lindex(key: str, index: int, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """读取 Redis list 指定索引位置的元素。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

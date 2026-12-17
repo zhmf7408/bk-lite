@@ -1,8 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.cmdb.utils import call_cmdb_kwargs, call_cmdb_params, normalize_query_list, wrap_error
 
 

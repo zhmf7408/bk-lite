@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Sequence
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-
 from apps.opspilot.metis.llm.chain.compaction import SUMMARY_HUMAN_PREFIX
 from apps.opspilot.metis.llm.chain.token_utils import count_llm_request_tokens, count_message_tokens, count_text_tokens, count_tool_schema_tokens
+from apps.opspilot.metis.llm.common.chat_message import BaseMessage, HumanMessage, SystemMessage
 
 CONTEXT_USAGE_EVENT = "llm_context_usage"
 SEGMENT_IDS = ("system", "tools", "skills", "wiki", "summary", "conversation")

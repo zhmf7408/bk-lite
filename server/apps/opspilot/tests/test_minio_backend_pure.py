@@ -330,7 +330,7 @@ def test_download_files_returns_raw_bytes(backend, client):
 
 @pytest.mark.unit
 def test_download_files_missing_returns_file_not_found(backend):
-    from deepagents.backends.protocol import FILE_NOT_FOUND
+    from apps.opspilot.services.python_sandbox.protocol import FILE_NOT_FOUND
 
     [resp] = backend.download_files(["/skills/nope/SKILL.md"])
     assert resp.content is None

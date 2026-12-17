@@ -12,10 +12,8 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.rpc_identity import resolve_rpc_user_info
 from apps.opspilot.services.skill_channel_tool_organization import OrganizationChoiceRequired
 from apps.rpc.base import AppClient, RpcClient
@@ -75,9 +73,7 @@ _PROPOSAL_APPLIED_HINT = (
     "为 false 表示单选对上多个，或一个都对不上，用了数据源声明的默认值。回复要写出 alias 和 label，并说明这是声明默认，不是用户指定的。"
     "画布草稿由用户点击保存后持久化。"
 )
-_INSTRUCTION_UNCLEAR_HINT = (
-    "方案未写入画布。用户原话有多种解法，不能从原话和这份方案里选定。用 request_user_choice 问清要哪一种，不要猜，也不要写入画布。"
-)
+_INSTRUCTION_UNCLEAR_HINT = "方案未写入画布。用户原话有多种解法，不能从原话和这份方案里选定。用 request_user_choice 问清要哪一种，不要猜，也不要写入画布。"
 _CATALOG_HINT = (
     "这是数据源目录咨询。根据 candidates 的 name、desc、chart_type、fields、params 直接回答。"
     "回答和推荐都只用名称，禁止写 id=数字。推荐要写成「优先用受控监控指标趋势」，不要写「优先用 id=54」。"
@@ -338,9 +334,7 @@ def _search_choice_hint(utterance: str, candidates: list[dict]) -> str:
     decision = origin_decision(utterance or "", utterance or "", candidates)
     if decision["status"] == "wait":
         return "用户指定了来源，这些候选有多条对得上。先列出名称和 query，等用户选定。" "选定前不要调用 prepare_dashboard_proposal，不要写入画布。"
-    return (
-        "用户没有指定具体来源时，检索后直接配置，不要因为相关数据源有多条就让用户选。按这份目录调用一次 prepare_dashboard_proposal，页面会写入画布。"
-    )
+    return "用户没有指定具体来源时，检索后直接配置，不要因为相关数据源有多条就让用户选。按这份目录调用一次 prepare_dashboard_proposal，页面会写入画布。"
 
 
 def _public_search_result(result: dict, *, catalog: bool = False, utterance: str = "") -> dict:
@@ -1096,26 +1090,15 @@ def _applied_with_skips_hint(skipped) -> str:
     }
     parts = []
     if reasons - noted:
-        parts.append(
-            "部分组件因缺必填没有放进将要应用的方案，原因在 skipped，页面也会提示。" "其余已经返回页面应用动作。不要把被跳过的组件原样再提交。"
-        )
+        parts.append("部分组件因缺必填没有放进将要应用的方案，原因在 skipped，页面也会提示。" "其余已经返回页面应用动作。不要把被跳过的组件原样再提交。")
     if "dashboard-no-auto-scroll" in reasons:
-        parts.append(
-            "仪表盘没有自动滚动。autoScroll 和 scrollSeconds 已去掉，组件其余配置已写入。"
-            "用户若点名要自动滚动，告诉他要到大屏画布里使用，不要再写这两项。"
-        )
+        parts.append("仪表盘没有自动滚动。autoScroll 和 scrollSeconds 已去掉，组件其余配置已写入。" "用户若点名要自动滚动，告诉他要到大屏画布里使用，不要再写这两项。")
     if "options-source-invalid" in reasons:
-        parts.append(
-            "选项源不在检索结果里，或 valueField、labelField 不是该源字段。"
-            "这次的 optionsSource 已去掉，control 等其它 inputConfig 仍写入。不要再提交这个无效来源。"
-        )
+        parts.append("选项源不在检索结果里，或 valueField、labelField 不是该源字段。" "这次的 optionsSource 已去掉，control 等其它 inputConfig 仍写入。不要再提交这个无效来源。")
     if "static-options-invalid" in reasons:
         parts.append("自定义选项为空、缺 label 或 value，或选项值重复。" "这次的 optionsSource 已去掉，其它 inputConfig 仍写入。不要再交这份选项。")
     if reasons & {"component-switch-unsupported", "component-switch-extra", "component-switch-control"}:
-        parts.append(
-            "组件内切换没有写上。这种图不能用、控件不是下拉或单选，或筛选参数不能开。"
-            "其它配置已写入。不写 componentSwitch 会保留画布上的开关，关掉要写 false。"
-        )
+        parts.append("组件内切换没有写上。这种图不能用、控件不是下拉或单选，或筛选参数不能开。" "其它配置已写入。不写 componentSwitch 会保留画布上的开关，关掉要写 false。")
     return "".join(parts)
 
 
@@ -1163,9 +1146,7 @@ def _proposal_next_hint(result: dict):
         "data_variable": "dataVariables 不合法。dataSourceId 必须是检索到的数字 id，valueField 必须是该源字段。不改变量时不要写 otherConfig。",
         "group": "groups 必须是对象数组。不改分组时不要写 groups。",
         "canvas_target": (
-            "方案里的编号对不上当前画布，未写入。"
-            "删改组件用 widgets 里的 i，删改分组用 groups 里的 i，放入分组的 groupId 也用分组的 i。"
-            "不要新编编号，也不要 request_user_choice。没点名的组件和分组不要写。"
+            "方案里的编号对不上当前画布，未写入。" "删改组件用 widgets 里的 i，删改分组用 groups 里的 i，放入分组的 groupId 也用分组的 i。" "不要新编编号，也不要 request_user_choice。没点名的组件和分组不要写。"
         ),
     }
     if reason in static:
@@ -1362,10 +1343,7 @@ def _origin_hint(result: dict) -> str:
             "可以调用 request_user_choice，question_type 用 confirm。用户没确认不要说已经保存。"
         )
     if action == "saved" and "原来的数据源没有修改" in message:
-        return (
-            "回复说明新数据源已保存，原来的数据源没有修改。不要说已经改好了原来那条，也不要只说操作成功。"
-            "用返回的 dataSource 调用 prepare_dashboard_proposal。页面取消只恢复画布，不会撤销这条新数据源。"
-        )
+        return "回复说明新数据源已保存，原来的数据源没有修改。不要说已经改好了原来那条，也不要只说操作成功。" "用返回的 dataSource 调用 prepare_dashboard_proposal。页面取消只恢复画布，不会撤销这条新数据源。"
     return _ORIGIN_HINTS.get(action) or ""
 
 

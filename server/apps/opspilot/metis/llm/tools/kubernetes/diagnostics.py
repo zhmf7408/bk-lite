@@ -4,9 +4,8 @@ from datetime import datetime, timezone
 
 from kubernetes import client
 from kubernetes.client import ApiException
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.kubernetes.instance_scope import prepare_point_instance, run_scan_tool
 from apps.opspilot.metis.llm.tools.kubernetes.resources import get_kubernetes_pod_logs, get_kubernetes_previous_pod_logs
 from apps.opspilot.metis.llm.tools.kubernetes.utils import coerce_int, format_bytes, parse_resource_quantity, prepare_context

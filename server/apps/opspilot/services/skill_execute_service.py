@@ -8,7 +8,7 @@ from apps.opspilot.utils.bot_utils import get_user_info
 class SkillExecuteService:
     @classmethod
     def execute_skill(cls, bot, action_name, user_message, chat_history, sender_id, channel):
-        logger.info(f"执行[{bot.id}]的[{action_name}]动作,发送者ID:[{sender_id}],消息: {user_message}")
+        logger.info("event=skill_execute_started bot_id=%s skill_id=%s", bot.id, action_name)
         llm_skill: LLMSkill = bot.llm_skills.first()
         user, groups = get_user_info(bot.id, channel, sender_id)
 

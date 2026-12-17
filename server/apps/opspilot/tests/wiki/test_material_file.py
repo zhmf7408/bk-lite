@@ -176,14 +176,11 @@ def test_vision_options_skip_unsupported_protocol_and_client_init_failure(monkey
     assert material_service._vision_options(material) == (None, None)
 
 
-def test_vision_options_builds_anthropic_compat_client(monkeypatch):
-    built = {}
+def test_vision_options_skips_legacy_anthropic_protocol(monkeypatch):
+    def refuse_openai(*args, **kwargs):
+        raise AssertionError("anthropic vision model started an OpenAI client")
 
-    def fake_build(*, api_base, api_key, vendor_type="", skip_ssl_verify=False):
-        built.update(api_base=api_base, api_key=api_key, vendor_type=vendor_type, skip_ssl_verify=skip_ssl_verify)
-        return object()
-
-    monkeypatch.setattr(material_service, "build_anthropic_vision_client", fake_build)
+    monkeypatch.setattr(material_service, "OpenAI", refuse_openai)
     material = SimpleNamespace(
         id=8,
         ocr_enhance=True,
@@ -199,16 +196,7 @@ def test_vision_options_builds_anthropic_compat_client(monkeypatch):
         ),
     )
 
-    client, model_name = material_service._vision_options(material)
-
-    assert client is not None
-    assert model_name == "claude-sonnet"
-    assert built == {
-        "api_base": "https://api.anthropic.com",
-        "api_key": "sk-ant",
-        "vendor_type": "anthropic",
-        "skip_ssl_verify": True,
-    }
+    assert material_service._vision_options(material) == (None, None)
 
 
 def test_vision_client_logs_image_call_without_payload(caplog):

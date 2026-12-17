@@ -3,9 +3,8 @@
 from types import SimpleNamespace
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import ToolMessage
-
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 from apps.opspilot.utils.returned_messages import localize_embedded_text
 from apps.opspilot.utils.run_locale import get_run_locale
 

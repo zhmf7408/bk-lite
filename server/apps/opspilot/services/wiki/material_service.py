@@ -13,12 +13,11 @@ from apps.opspilot.metis.llm.common.vendor_tls import sdk_http_options, vendor_s
 from apps.opspilot.models import MaterialVersion
 from apps.opspilot.services.wiki.parsed_media_service import persist_embedded_images, rewrite_media_urls_for_display
 from apps.opspilot.services.wiki.parsing import get_parser
-from apps.opspilot.services.wiki.parsing.anthropic_vision_compat import build_anthropic_vision_client
 from apps.opspilot.services.wiki.parsing.markitdown_parser import SUPPORTED_FILE_EXTENSIONS
 from apps.opspilot.services.wiki.parsing.pdf_hybrid_parser import convert_pdf_hybrid, describe_page_with_vision
 
 _PARSED_STORAGE = MinioBackend(bucket_name="munchkin-private")
-_SUPPORTED_VISION_PROTOCOLS = frozenset({"openai", "anthropic"})
+_SUPPORTED_VISION_PROTOCOLS = frozenset({"openai"})
 
 
 def _material_file_name(material):
@@ -54,11 +53,6 @@ def _read_file(material):
     finally:
         f.close()
     return name, data
-
-
-def _vision_vendor_type(vision_model) -> str:
-    vendor = getattr(vision_model, "vendor", None)
-    return (getattr(vendor, "vendor_type", "") or "") if vendor is not None else ""
 
 
 def _vision_log_flag(value):
@@ -174,8 +168,7 @@ def _wrap_vision_client(client, *, material_id, model_name):
 def _vision_options(material):
     """Return MarkItDown vision options when image enhancement is explicitly enabled.
 
-    OpenAI 协议直接用 OpenAI 客户端；Anthropic 协议用兼容适配器，对上
-    MarkItDown / PDF 整页描述所需的 ``chat.completions.create`` 接口。
+    只按 OpenAI 协议调用 ``chat.completions.create``；其他协议不启用图片增强。
     """
     material_id = getattr(material, "id", None)
     if not getattr(material, "ocr_enhance", False):
@@ -195,17 +188,9 @@ def _vision_options(material):
         )
         return None, None
     try:
-        if protocol == "anthropic":
-            client = build_anthropic_vision_client(
-                api_base=vision_model.openai_api_base,
-                api_key=vision_model.openai_api_key,
-                vendor_type=_vision_vendor_type(vision_model),
-                skip_ssl_verify=vendor_skips_ssl_verify(vision_model),
-            )
-        else:
-            client = OpenAI(
-                base_url=vision_model.openai_api_base, api_key=vision_model.openai_api_key, **sdk_http_options(vendor_skips_ssl_verify(vision_model))
-            )
+        client = OpenAI(
+            base_url=vision_model.openai_api_base, api_key=vision_model.openai_api_key, **sdk_http_options(vendor_skips_ssl_verify(vision_model))
+        )
     except Exception:
         logger.exception("material %s 图片增强客户端初始化失败 vision_model=%s", material.id, vision_model.id)
         return None, None

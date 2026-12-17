@@ -9,14 +9,18 @@ import zipfile
 from types import SimpleNamespace
 
 import pytest
-from deepagents.middleware.filesystem import FilesystemMiddleware
-from langchain_core.messages import ToolMessage
 
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 from apps.opspilot.metis.llm.tools.python.executor import python_execute_direct
 from apps.opspilot.metis.llm.tools.shell.shell_tools import shell_execute
 from apps.opspilot.services.python_sandbox.result_backend import build_result_backend
 from apps.opspilot.services.python_sandbox.runtime import PythonSandbox
 from apps.opspilot.services.python_sandbox.skill_backend import LocalSkillBackend
+
+
+class FilesystemMiddleware:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("分步执行图已删除，技能对话走 Codex。")
 
 
 @pytest.fixture

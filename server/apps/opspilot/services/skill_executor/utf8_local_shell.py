@@ -11,8 +11,8 @@ from __future__ import annotations
 import subprocess
 from typing import Any
 
-from deepagents.backends.local_shell import LocalShellBackend
-from deepagents.backends.protocol import ExecuteResponse
+from apps.opspilot.services.python_sandbox.protocol import ExecuteResponse
+from apps.opspilot.services.python_sandbox.workspace_backend import LocalWorkspaceBackend as LocalShellBackend
 
 
 def bind_utf8_execute(backend: Any) -> None:

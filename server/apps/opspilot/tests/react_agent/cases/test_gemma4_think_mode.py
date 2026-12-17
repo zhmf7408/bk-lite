@@ -22,7 +22,8 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
-from langchain_core.messages import HumanMessage
+
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage
 
 # ---------------------------------------------------------------------------
 # Minimal module stubs required for importing llm_client_factory without a
@@ -67,71 +68,51 @@ def bypass_ssrf_validation():
 class TestGemmaOpenAIClientThinkMode:
     """_create_openai_client sets chat_template_kwargs.enable_thinking for Gemma models."""
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI")
-    def test_gemma_show_think_true_sets_enable_thinking_true(self, mock_cls):
+    def test_gemma_show_think_true_sets_enable_thinking_true(self):
         """show_think=True → extra_body.chat_template_kwargs.enable_thinking == True."""
-        mock_llm = MagicMock()
-        mock_llm.extra_body = None
-        mock_cls.return_value = mock_llm
-
         request = BasicLLMRequest(
             model="google/gemma-4-31B-it",
             openai_api_key="sk-test",
             openai_api_base="http://localhost:8000/v1",
             extra_config={"show_think": True},
         )
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-        assert mock_llm.extra_body["chat_template_kwargs"] == {"enable_thinking": True}
+        assert llm.extra_body["chat_template_kwargs"] == {"enable_thinking": True}
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI")
-    def test_gemma_show_think_false_sets_enable_thinking_false(self, mock_cls):
+    def test_gemma_show_think_false_sets_enable_thinking_false(self):
         """show_think=False → extra_body.chat_template_kwargs.enable_thinking == False."""
-        mock_llm = MagicMock()
-        mock_llm.extra_body = None
-        mock_cls.return_value = mock_llm
-
         request = BasicLLMRequest(
             model="google/gemma-4-12B-it",
             openai_api_key="sk-test",
             openai_api_base="http://localhost:8000/v1",
             extra_config={"show_think": False},
         )
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-        assert mock_llm.extra_body["chat_template_kwargs"] == {"enable_thinking": False}
+        assert llm.extra_body["chat_template_kwargs"] == {"enable_thinking": False}
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI")
-    def test_gemma_default_show_think_disables_thinking(self, mock_cls):
+    def test_gemma_default_show_think_disables_thinking(self):
         """show_think defaults to False when absent → thinking disabled."""
-        mock_llm = MagicMock()
-        mock_llm.extra_body = None
-        mock_cls.return_value = mock_llm
-
         request = BasicLLMRequest(
             model="gemma-4-e2b-it",
             openai_api_key="sk-test",
             extra_config={},  # no show_think key
         )
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-        assert mock_llm.extra_body["chat_template_kwargs"]["enable_thinking"] is False
+        assert llm.extra_body["chat_template_kwargs"]["enable_thinking"] is False
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI")
-    def test_non_gemma_model_does_not_set_chat_template_kwargs(self, mock_cls):
+    def test_non_gemma_model_does_not_set_chat_template_kwargs(self):
         """Non-Gemma models must NOT receive chat_template_kwargs."""
-        mock_llm = MagicMock()
-        mock_llm.extra_body = None
-        mock_cls.return_value = mock_llm
-
         request = BasicLLMRequest(
             model="gpt-4o",
             openai_api_key="sk-test",
             extra_config={"show_think": True},
         )
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-        assert "chat_template_kwargs" not in (mock_llm.extra_body or {})
+        assert "chat_template_kwargs" not in (llm.extra_body or {})
 
     @patch("apps.opspilot.metis.llm.common.llm_client_factory.OpenAI")
     def test_wiki_suppress_flag_leaves_unknown_model_extra_body_empty(self, mock_openai_cls):
@@ -183,59 +164,44 @@ class TestGemmaOpenAIClientThinkMode:
         assert "thinking" not in extra_body
         assert "chat_template_kwargs" not in extra_body
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI")
-    def test_qwen_model_dual_writes_enable_thinking_and_chat_template_kwargs(self, mock_cls):
+    def test_qwen_model_dual_writes_enable_thinking_and_chat_template_kwargs(self):
         """Qwen 双写 DashScope 顶层字段与 vLLM chat_template_kwargs。"""
-        mock_llm = MagicMock()
-        mock_llm.extra_body = None
-        mock_cls.return_value = mock_llm
-
         request = BasicLLMRequest(
             model="qwen3-235b-a22b",
             openai_api_key="sk-test",
             extra_config={"show_think": True},
         )
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-        assert mock_llm.extra_body.get("enable_thinking") is True
-        assert mock_llm.extra_body["chat_template_kwargs"] == {"enable_thinking": True}
+        assert llm.extra_body.get("enable_thinking") is True
+        assert llm.extra_body["chat_template_kwargs"] == {"enable_thinking": True}
 
 
 class TestDeepSeekV4FlashThinkMode:
     """deepseek-v4-flash：官方 thinking.type + 网关 enable_thinking 双写。"""
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI")
-    def test_v4_flash_show_think_false_disables_both_toggles(self, mock_cls):
-        mock_llm = MagicMock()
-        mock_llm.extra_body = None
-        mock_cls.return_value = mock_llm
-
+    def test_v4_flash_show_think_false_disables_both_toggles(self):
         request = BasicLLMRequest(
             model="deepseek-v4-flash",
             openai_api_key="sk-test",
             openai_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
             extra_config={"show_think": False},
         )
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-        assert mock_llm.extra_body["thinking"] == {"type": "disabled"}
-        assert mock_llm.extra_body["enable_thinking"] is False
+        assert llm.extra_body["thinking"] == {"type": "disabled"}
+        assert llm.extra_body["enable_thinking"] is False
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI")
-    def test_v4_flash_show_think_true_enables_both_toggles(self, mock_cls):
-        mock_llm = MagicMock()
-        mock_llm.extra_body = None
-        mock_cls.return_value = mock_llm
-
+    def test_v4_flash_show_think_true_enables_both_toggles(self):
         request = BasicLLMRequest(
             model="deepseek-v4-flash",
             openai_api_key="sk-test",
             extra_config={"show_think": True},
         )
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-        assert mock_llm.extra_body["thinking"] == {"type": "enabled"}
-        assert mock_llm.extra_body["enable_thinking"] is True
+        assert llm.extra_body["thinking"] == {"type": "enabled"}
+        assert llm.extra_body["enable_thinking"] is True
 
     @patch("apps.opspilot.metis.llm.common.llm_client_factory.OpenAI")
     def test_v4_flash_isolated_call_disables_both_toggles(self, mock_openai_cls):

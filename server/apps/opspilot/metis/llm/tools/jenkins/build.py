@@ -1,8 +1,8 @@
 from typing import List, Optional
 
 import jenkins
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 
 
 def get_client(

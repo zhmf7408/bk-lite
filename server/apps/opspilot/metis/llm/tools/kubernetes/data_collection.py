@@ -10,11 +10,10 @@ from datetime import datetime, timezone
 
 from kubernetes import client
 from kubernetes.client import ApiException
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
 from apps.core.logger import opspilot_logger as logger
 from apps.core.logger import safe_exception_info
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.kubernetes.cluster import describe_kubernetes_resource
 from apps.opspilot.metis.llm.tools.kubernetes.instance_scope import bind_instance_config, route_alert_cluster
 from apps.opspilot.metis.llm.tools.kubernetes.node_diagnostics import diagnose_node_issues

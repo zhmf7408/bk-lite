@@ -161,7 +161,7 @@ class IntentClassifierNode(BaseNodeExecutor):
 
         try:
             llm_params = self._build_llm_params(node_id, config, previous_node_output, flow_input, intent_names)
-            result, _, _ = ChatService.invoke_chat(llm_params)
+            result, _, _ = ChatService.complete_once(llm_params)
 
             # 检查 invoke_chat 是否执行失败
             if result.get("success") is False:

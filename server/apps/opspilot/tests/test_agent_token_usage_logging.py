@@ -30,6 +30,46 @@ _USER_MESSAGE_SENTINEL = "K8s Warning Failed on Pod/ns/pod-1 TOKEN_PAYLOAD_SENTI
 _RESPONSE_SENTINEL = "根因分析完成 RESPONSE_PAYLOAD_SENTINEL"
 
 
+def test_agent_prompt_failure_omits_the_template_body(caplog):
+    import logging
+
+    from apps.core.utils.safe_template import TemplateSecurityError
+
+    payload = "invalid api key"
+    node = AgentNode.__new__(AgentNode)
+    node.variable_manager = MagicMock()
+    node.variable_manager.get_all_variables.return_value = {}
+    caplog.set_level(logging.DEBUG, logger="opspilot")
+
+    with patch(
+        "apps.opspilot.utils.chat_flow_utils.nodes.agent.agent.safe_render",
+        side_effect=TemplateSecurityError(payload),
+    ):
+        with pytest.raises(ValueError, match="^模板包含不安全内容$") as raised:
+            node._render_prompt("{{secret}}", "agent-1")
+
+    assert payload not in str(raised.value)
+    records = [record for record in caplog.records if record.msg == "event=agent_prompt_rejected node_id=%s failed_stage=prompt error_type=%s"]
+    assert len(records) == 1
+    assert records[0].args == ("agent-1", "TemplateSecurityError")
+    assert payload not in logging.Formatter().format(records[0])
+
+
+def test_workflow_agent_returns_the_organization_list():
+    from apps.opspilot.services.chat_service import ChatService
+    from apps.opspilot.services.skill_channel_tool_organization import OrganizationChoiceRequired
+
+    node = AgentNode.__new__(AgentNode)
+    node.set_llm_params = MagicMock(return_value=({"user_message": "查主机"}, "根因分析", False))
+    node._record_workbench_conversation = MagicMock()
+    with patch.object(ChatService, "invoke_chat", side_effect=OrganizationChoiceRequired("请选择组织：甲")):
+        result = node.execute("agent-1", {"data": {"config": {"outputParams": "last_message", "agent": 42}}}, {})
+
+    assert result == {"last_message": "请选择组织：甲"}
+    node._record_workbench_conversation.assert_called_once()
+    assert node._record_workbench_conversation.call_args.kwargs["content"] == "请选择组织：甲"
+
+
 def test_workflow_agent_persists_per_call_token_usage(caplog):
     node = AgentNode.__new__(AgentNode)
     node.variable_manager = MagicMock()
@@ -254,3 +294,60 @@ def test_execute_agui_persists_per_call_token_usage(caplog):
         assert "TOKEN_PAYLOAD_SENTINEL" not in text
         assert "RESPONSE_PAYLOAD_SENTINEL" not in text
     assert not any(record.levelno >= logging.INFO and record.msg == _AGUI_CALL_TEMPLATE for record in caplog.records)
+
+
+def test_agui_token_log_failure_omits_the_provider_body(caplog):
+    payload = "invalid api key"
+    caplog.set_level(logging.DEBUG, logger="opspilot")
+
+    with patch("apps.opspilot.utils.agui_chat.SkillRequestLog.objects.create", side_effect=RuntimeError(payload)):
+        _log_and_update_tokens_agui(
+            final_stats={"content": "磁盘正常", "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}},
+            skill_name="根因分析 Agent",
+            skill_id=41,
+            current_ip="127.0.0.1",
+            kwargs={},
+            user_message=payload,
+            show_think=False,
+        )
+
+    records = [record for record in caplog.records if record.msg == "event=agui_token_log_failed skill_id=%s failed_stage=token_log error_type=%s"]
+    assert len(records) == 1
+    assert records[0].args == (41, "RuntimeError")
+    formatted = logging.Formatter().format(records[0])
+    assert payload not in formatted
+
+
+def test_workflow_token_log_failure_omits_the_provider_body(caplog):
+    payload = "invalid api key"
+    node = AgentNode.__new__(AgentNode)
+    node.variable_manager = MagicMock()
+    node.variable_manager.get_variable.side_effect = lambda name, default=None: {
+        "flow_input": {"entry_type": "nats", "bot_id": 6, "execution_id": "exec-1"},
+        "execution_id": "exec-1",
+    }.get(name, default)
+    caplog.set_level(logging.DEBUG, logger="opspilot")
+
+    with patch(
+        "apps.opspilot.utils.chat_flow_utils.nodes.agent.agent.SkillRequestLog.objects.create",
+        side_effect=RuntimeError(payload),
+    ):
+        node._record_agent_token_usage(
+            node_id="agent-1",
+            skill_id=42,
+            skill_name="k8s根因分析",
+            chat_result={"message": payload, "success": True, "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            user_message=payload,
+            nats_only=True,
+            log_source="NATS Agent",
+        )
+
+    records = [
+        record
+        for record in caplog.records
+        if record.msg == "event=workflow_token_log_failed node_id=%s skill_id=%s failed_stage=token_log error_type=%s"
+    ]
+    assert len(records) == 1
+    assert records[0].args == ("agent-1", 42, "RuntimeError")
+    formatted = logging.Formatter().format(records[0])
+    assert payload not in formatted

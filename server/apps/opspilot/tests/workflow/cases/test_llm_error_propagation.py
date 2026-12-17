@@ -156,7 +156,7 @@ class TestIntentClassifierErrorPropagation:
 
         # Mock invoke_chat to return failure
         mocker.patch(
-            "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.invoke_chat",
+            "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.complete_once",
             return_value=(
                 {
                     "message": "Agent execution failed: Test error",
@@ -203,7 +203,7 @@ class TestIntentClassifierErrorPropagation:
 
         # Mock invoke_chat to return unknown intent
         mocker.patch(
-            "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.invoke_chat",
+            "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.complete_once",
             return_value=(
                 {
                     "message": "unknown_intent",
@@ -253,7 +253,7 @@ class TestOpenAICompatibleAPIErrorPropagation:
 
         # Mock ChatService.invoke_chat to return failure
         mocker.patch(
-            "apps.opspilot.views.ChatService.invoke_chat",
+            "apps.opspilot.views.chat_flow.ChatService.invoke_chat",
             return_value=(
                 {
                     "message": "Agent execution failed: Test error",

@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any, Sequence
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from ldap3 import SUBTREE
 from ldap3.core.exceptions import LDAPException
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.activedirectory.connection import build_ad_normalized_from_runnable, get_ad_connection_from_item, safe_unbind
 from apps.opspilot.metis.llm.tools.activedirectory.csv_utils import meta_columns_csv, meta_tables_csv, rows_to_csv
 from apps.opspilot.metis.llm.tools.activedirectory.schema import AD_TABLES, get_table, list_table_names

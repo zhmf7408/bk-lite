@@ -3,9 +3,7 @@
 import time
 from typing import Any, Dict, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.ssh.connection import create_ssh_client
 from apps.opspilot.metis.llm.tools.ssh.utils import format_command_output, prepare_ssh_config
 from apps.opspilot.services.tool_connection_vault import ChatVaultFailure, caller_stop_sentence

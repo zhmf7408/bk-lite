@@ -268,3 +268,36 @@ def test_channels_and_tasks_share_question_window_and_type_filter(history):
     data = result["data"].get("data", result["data"])
     assert data["count"] == 3
     assert {item["session_id"] for item in data["items"]} <= set(selected_ids[:3])
+
+
+def test_analyze_turns_forces_openai_protocol_for_legacy_anthropic(monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.opspilot.services.history_analysis import analyze_turns
+
+    model = SimpleNamespace(
+        enabled=True,
+        vendor_id=1,
+        vendor=SimpleNamespace(vendor_type="anthropic", skip_ssl_verify=False),
+        openai_api_base="https://api.anthropic.com",
+        openai_api_key="sk-ant",
+        model_name="claude-3",
+        protocol_type="anthropic",
+    )
+    task = SimpleNamespace(skill=SimpleNamespace(llm_model=model), objective="overview", locale="zh", focus="focus")
+    captured = {}
+
+    class Client:
+        def invoke(self, _messages):
+            return SimpleNamespace(content='[{"finding": "f", "suggestion": "s", "evidence": [1]}]')
+
+    def create_client(request, **_kwargs):
+        captured["request"] = request
+        return Client()
+
+    monkeypatch.setattr("apps.opspilot.services.history_analysis.LLMClientFactory.create_client", create_client)
+
+    findings = analyze_turns(task, [])
+
+    assert findings == [{"finding": "f", "suggestion": "s", "evidence": [1]}]
+    assert captured["request"].protocol_type == "openai"

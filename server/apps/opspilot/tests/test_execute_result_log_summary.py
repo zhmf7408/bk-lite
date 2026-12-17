@@ -244,8 +244,7 @@ def test_ppt_sandbox_deny_points_back_to_ppt_master():
 def test_ppt_workspace_write_lands_in_timestamp_dir(tmp_path):
     import os
 
-    from deepagents.backends.local_shell import LocalShellBackend
-
+    from apps.opspilot.services.python_sandbox.workspace_backend import LocalWorkspaceBackend as LocalShellBackend
     from apps.opspilot.services.skill_executor.path_rewriting_backend import PathRewritingBackend
 
     sandbox = tmp_path / "sandbox"
@@ -288,8 +287,7 @@ def test_ppt_workspace_write_lands_in_timestamp_dir(tmp_path):
 def test_bind_utf8_execute_only_wraps_real_local_shell(tmp_path):
     from unittest.mock import MagicMock
 
-    from deepagents.backends.local_shell import LocalShellBackend
-
+    from apps.opspilot.services.python_sandbox.workspace_backend import LocalWorkspaceBackend as LocalShellBackend
     from apps.opspilot.services.skill_executor.utf8_local_shell import bind_utf8_execute
 
     fake = MagicMock()
@@ -310,8 +308,7 @@ def test_bind_utf8_execute_only_wraps_real_local_shell(tmp_path):
 
 
 def test_shell_execute_decodes_utf8_instead_of_gbk(tmp_path):
-    from deepagents.backends.local_shell import LocalShellBackend
-
+    from apps.opspilot.services.python_sandbox.workspace_backend import LocalWorkspaceBackend as LocalShellBackend
     from apps.opspilot.services.skill_executor.utf8_local_shell import bind_utf8_execute
 
     script = tmp_path / "emit_utf8.py"

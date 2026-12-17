@@ -1,10 +1,10 @@
 import io
 import json
-import yaml
 from typing import Any, Dict, Literal, Optional
 
-from langchain_core.runnables import RunnableConfig
+import yaml
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, NormalizedCredentials, normalize_credentials
 
 KUBERNETES_INSTANCE_FIELDS = (

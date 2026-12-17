@@ -2,9 +2,8 @@ import copy
 import importlib
 import inspect
 
-from langchain_core.tools import StructuredTool
-
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 from apps.opspilot.metis.utils.template_loader import TemplateLoader
 
 

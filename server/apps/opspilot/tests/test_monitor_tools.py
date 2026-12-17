@@ -73,8 +73,7 @@ def test_monitor_tool_descriptions_guide_metric_queries():
     assert "时序" in query
     assert "instance_ids" in query
     assert "top" in query or "htop" in query or "SSH" in query
-    assert "空矩阵" in query or "无时序" in query
-    assert "禁止" in query and ("重试" in query or "换" in query)
+    assert "没有数据" in query
     assert "instance_id" in query
     assert "禁止用" in query or "不要用" in query
     assert "负数" in query
@@ -1129,12 +1128,8 @@ def test_monitor_query_metric_data_empty_matrix_is_terminal(mocker):
 
     assert result["success"] is True
     hint = result["_next_step_hint"]
-    assert "有效结论" in hint
-    assert "不是参数错误" in hint
-    assert "禁止" in hint
-    assert "instance_ids" in hint
-    assert "dimensions" in hint
-    assert "重试" in hint
+    assert "才是没有数据" in hint
+    assert "不要换条件" in hint
     assert "request_user_choice" not in hint
 
 
@@ -1198,7 +1193,7 @@ def test_monitor_query_metric_data_defaults_last_hour_window(mocker):
     )
 
     assert result["success"] is True
-    assert "有效结论" in result["_next_step_hint"]
+    assert "才是没有数据" in result["_next_step_hint"]
     query_data = rpc.query_monitor_data_by_metric.call_args.kwargs["query_data"]
     assert query_data["start"] == 1_789_200_000_000 - 3_600_000
     assert query_data["end"] == 1_789_200_000_000

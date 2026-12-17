@@ -7,11 +7,11 @@ from celery import shared_task
 from django.db import close_old_connections, transaction
 from django.db.models import Q
 from django.utils import timezone
-from langchain_core.messages import HumanMessage, SystemMessage
 
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.memory.identity import resolve_owner_identity
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage, SystemMessage
 from apps.opspilot.metis.llm.common.llm_client_factory import LLMClientFactory
 from apps.opspilot.metis.llm.common.vendor_tls import vendor_skips_ssl_verify
 from apps.opspilot.models import BotWorkFlow, LLMModel, Memory, MemorySpace, MemoryWriteCache, SkillConversation
@@ -102,7 +102,7 @@ def _build_memory_write_client(effective_model_id):
         skip_ssl_verify=vendor_skips_ssl_verify(llm_model),
         openai_api_key=llm_model.openai_api_key,
         model=llm_model.model_name,
-        protocol_type=llm_model.protocol_type,
+        protocol_type="openai",
         vendor_type=llm_model.vendor.vendor_type if llm_model.vendor_id else "",
         temperature=0.3,
     )

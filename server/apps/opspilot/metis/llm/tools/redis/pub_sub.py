@@ -1,18 +1,16 @@
-from typing import Optional
+from typing import Annotated, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+from pydantic import Field
 from redis.exceptions import RedisError
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import build_redis_normalized_from_runnable, get_redis_connection_from_item
 from apps.opspilot.metis.llm.tools.redis.utils import build_error_response, build_success_response
 
 
 @tool()
-def redis_publish(
-    channel: str, message: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_publish(channel: str, message: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """向 Redis channel 发布消息。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -28,7 +26,10 @@ def redis_publish(
 
 @tool()
 def redis_pubsub_channels(
-    pattern: str = "*", instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
+    pattern: Annotated[str, Field(description="Redis channel 的 glob，默认星号列出当前 channel。不是消息内容。")] = "*",
+    instance_name: Optional[str] = None,
+    instance_id: Optional[str] = None,
+    config: RunnableConfig = None,
 ):
     """列出当前 Redis pubsub channels。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
@@ -44,9 +45,7 @@ def redis_pubsub_channels(
 
 
 @tool()
-def redis_subscribe(
-    channel: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_subscribe(channel: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """短调用方式订阅 Redis channel。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -63,9 +62,7 @@ def redis_subscribe(
 
 
 @tool()
-def redis_unsubscribe(
-    channel: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_unsubscribe(channel: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """短调用方式取消订阅 Redis channel。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

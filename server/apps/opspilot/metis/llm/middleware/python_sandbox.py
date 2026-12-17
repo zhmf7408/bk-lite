@@ -5,9 +5,8 @@ from __future__ import annotations
 import posixpath
 from pathlib import Path
 
-from langchain.agents.middleware import AgentMiddleware, ModelRequest
-from langchain_core.messages import SystemMessage, ToolMessage
-
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, ModelRequest
+from apps.opspilot.metis.llm.common.chat_message import SystemMessage, ToolMessage
 from apps.opspilot.services.python_sandbox.result_backend import RESULT_PATH
 from apps.opspilot.services.python_sandbox.virtual_paths import rewrite_tool_paths
 

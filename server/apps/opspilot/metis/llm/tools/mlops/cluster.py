@@ -4,12 +4,11 @@ import time
 from dataclasses import dataclass
 from typing import Annotated, Optional, Union
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from pydantic import Field
 
 from apps.core.logger import opspilot_logger as logger
 from apps.log.constants.victoriametrics import VictoriaLogsConstants
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.log.queries import _resolve_log_time_range
 from apps.opspilot.metis.llm.tools.log.utils import call_log_rpc
 from apps.opspilot.metis.llm.tools.mlops.bindings import binding_for, resolve_bound_serving

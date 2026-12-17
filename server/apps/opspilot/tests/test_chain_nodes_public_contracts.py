@@ -5,11 +5,11 @@ from unittest.mock import patch
 
 import pydantic.root_model  # noqa: F401
 import pytest
-from langchain_core.documents import Document
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langchain_core.tools import tool
 
 from apps.opspilot.metis.llm.chain import node
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage
+from apps.opspilot.metis.llm.common.tool_shell import tool
+from apps.opspilot.metis.llm.loader.document import Document
 
 pytestmark = pytest.mark.unit
 
@@ -83,9 +83,8 @@ async def test_lightweight_direct_reply_merges_leading_system_for_qwen():
 @pytest.mark.asyncio
 async def test_lightweight_direct_reply_does_not_forward_parent_stream_callbacks():
     """寒暄直答不得把 graph.astream_events 的 callbacks 传给 LLM 流。"""
-    from langchain_core.messages import AIMessageChunk
-
     from apps.opspilot.metis.llm.chain.node import ToolsNodes
+    from apps.opspilot.metis.llm.common.chat_message import AIMessageChunk
 
     captured = {}
     parent_callbacks = ["parent-astream-events"]
@@ -118,9 +117,8 @@ async def test_lightweight_direct_reply_does_not_forward_parent_stream_callbacks
 @pytest.mark.asyncio
 async def test_lightweight_direct_reply_records_stream_usage_from_final_chunk():
     """轻量直答 astream 终包带 usage 时必须记入 accumulator，不能落成全 0。"""
-    from langchain_core.messages import AIMessageChunk
-
     from apps.opspilot.metis.llm.chain.node import ToolsNodes
+    from apps.opspilot.metis.llm.common.chat_message import AIMessageChunk
     from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
 
     class _FakeStreamLLM:
@@ -182,9 +180,8 @@ async def test_lightweight_stream_reraises_quota_error_instead_of_typeerror():
 
 @pytest.mark.asyncio
 async def test_lightweight_stream_retries_without_usage_when_gateway_rejects_stream_options():
-    from langchain_core.messages import AIMessageChunk
-
     from apps.opspilot.metis.llm.chain.node import ToolsNodes
+    from apps.opspilot.metis.llm.common.chat_message import AIMessageChunk
 
     calls = []
 

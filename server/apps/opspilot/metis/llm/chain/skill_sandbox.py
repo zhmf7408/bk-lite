@@ -5,10 +5,10 @@ import asyncio
 import concurrent.futures
 
 from asgiref.sync import sync_to_async
-from langchain_core.callbacks import adispatch_custom_event
 
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.chain.entity import ExtraConfig
+from apps.opspilot.metis.llm.common.agent_hooks import adispatch_custom_event
 from apps.opspilot.services.ppt_master_runtime import (
     begin_ppt_run,
     discard_ppt_run,

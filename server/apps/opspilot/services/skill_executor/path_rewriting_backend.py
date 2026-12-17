@@ -36,8 +36,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from deepagents.backends.protocol import SandboxBackendProtocol
-
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.common.tool_failure import unrecoverable_skill_result_hint
 from apps.opspilot.services.ppt_master_runtime import (
@@ -655,17 +653,10 @@ def _bind_ppt_workspace_filesystem(inner: Any, workspace: Path) -> None:
     inner._to_virtual_path = _to_virtual_path
 
 
-class PathRewritingBackend(SandboxBackendProtocol):
-    """包装 deepagents ``LocalShellBackend``(或任何 SandboxBackendProtocol),
-    在 ``execute`` / ``aexecute`` 调用前重写 ``/skills/`` 虚拟路径。
+class PathRewritingBackend:
+    """在执行前把 ``/skills/`` 和 ppt 工作目录收进本次沙箱。
 
-    继承 ``SandboxBackendProtocol``(它已继承 BackendProtocol)是 deepagents 的硬要求:
-      - ``_resolve_backend`` 用 ``isinstance(BackendProtocol)`` 校验,失败会把它当 callable 调而抛错
-      - FilesystemMiddleware 用 ``SandboxBackendProtocol`` 校验决定是否注册 ``execute`` 工具,
-        不继承则 LLM 拿不到 execute,只能 read_file/write_file
-
-    其他方法(read/write/ls/glob/grep/upload_files/download_files/...)透传给底层
-    backend,因为 deepagents ``LocalShellBackend`` 已经正确处理 virtual_mode。
+    读、写、列目录仍交给内层后端。内层负责把虚拟路径落到根目录里面。
     """
 
     def __init__(

@@ -373,7 +373,7 @@ def test_normalize_ad_search_args_drops_bare_help():
 
 def test_ppt_workspace_resolve_rejects_symlink_escape(tmp_path):
     """write/read 走 bind 的 _resolve_path，符号链接不能把文件带出工作目录。"""
-    from deepagents.backends.local_shell import LocalShellBackend
+    from apps.opspilot.services.python_sandbox.workspace_backend import LocalWorkspaceBackend as LocalShellBackend
 
     sandbox = tmp_path / "sandbox"
     workspace = tmp_path / "ws"

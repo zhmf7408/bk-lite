@@ -2,6 +2,9 @@ import json
 
 import pytest
 
+from apps.opspilot.services.wiki.build_service import MaterialPageGeneration
+from apps.opspilot.services.wiki.conflict_candidate_routing_service import ConflictRoutingResult
+
 _FAKE_PAGES = [
     {"page_type": "concept", "title": "重启服务", "tags": ["ops"], "body": "用 systemctl restart 重启。"},
     {"page_type": "qa", "title": "如何重启", "tags": [], "body": "问:如何重启?答:systemctl restart。"},
@@ -18,10 +21,6 @@ def _page(kb, **overrides):
     from apps.opspilot.tests.wiki.factories import WikiFactory
 
     return WikiFactory().page(knowledge_base=kb, **overrides)
-
-
-from apps.opspilot.services.wiki.build_service import MaterialPageGeneration
-from apps.opspilot.services.wiki.conflict_candidate_routing_service import ConflictRoutingResult
 
 
 def _generation(pages=None):
@@ -79,7 +78,9 @@ def _stub_generated_pages(monkeypatch, build_service, pages_for_text=_FAKE_PAGES
 
 
 def _patch_parsed_markdown(monkeypatch, text):
-    loader = lambda material: text
+    def loader(_material):
+        return text
+
     monkeypatch.setattr("apps.opspilot.services.wiki.build_service.load_parsed_markdown", loader)
     monkeypatch.setattr(
         "apps.opspilot.services.wiki.generation_material_build_service.load_parsed_markdown",
@@ -89,7 +90,7 @@ def _patch_parsed_markdown(monkeypatch, text):
 
 @pytest.mark.django_db
 def test_build_from_material_creates_pages_versions_evidence(monkeypatch):
-    from apps.opspilot.models import KnowledgePage, Material, PageEvidence, PageVersion, WikiKnowledgeBase
+    from apps.opspilot.models import KnowledgePage, PageEvidence, PageVersion, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -108,7 +109,7 @@ def test_build_from_material_creates_pages_versions_evidence(monkeypatch):
 
 @pytest.mark.django_db
 def test_build_from_material_records_source_chunk_locator_for_new_page(monkeypatch):
-    from apps.opspilot.models import Material, PageEvidence, WikiKnowledgeBase
+    from apps.opspilot.models import PageEvidence, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -136,7 +137,7 @@ def test_build_from_material_records_source_chunk_locator_for_new_page(monkeypat
 
 @pytest.mark.django_db
 def test_build_from_material_updates_existing_evidence_locator_when_source_chunk_changes(monkeypatch):
-    from apps.opspilot.models import Material, PageEvidence, WikiKnowledgeBase
+    from apps.opspilot.models import PageEvidence, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -171,7 +172,7 @@ def test_build_from_material_updates_existing_evidence_locator_when_source_chunk
 
 @pytest.mark.django_db
 def test_build_record_inputs_include_source_trace(monkeypatch):
-    from apps.opspilot.models import Material, WikiKnowledgeBase
+    from apps.opspilot.models import WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -201,7 +202,7 @@ def test_build_record_inputs_include_source_trace(monkeypatch):
 
 @pytest.mark.django_db
 def test_rebuilding_material_after_logical_archive_reuses_existing_page_identity(api_client, monkeypatch):
-    from apps.opspilot.models import KnowledgePage, Material, PageEvidence, PageVersion, WikiKnowledgeBase
+    from apps.opspilot.models import KnowledgePage, PageEvidence, PageVersion, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
     from apps.opspilot.viewsets import wiki_page_view
 
@@ -247,7 +248,7 @@ def test_rebuilding_material_after_logical_archive_reuses_existing_page_identity
 
 @pytest.mark.django_db
 def test_same_title_from_different_materials_preserves_existing_body_and_sources(monkeypatch):
-    from apps.opspilot.models import KnowledgePage, Material, PageEvidence, WikiKnowledgeBase
+    from apps.opspilot.models import KnowledgePage, PageEvidence, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -532,6 +533,37 @@ def test_wiki_llm_invocation_uses_wiki_timeout(monkeypatch):
     assert "response_format" not in (captured["request"].extra_config or {})
 
     assert build_service._invoke_llm(1, "prompt", force_json=True) == "ok"
+    assert captured["request"].extra_config["response_format"] == {"type": "json_object"}
+
+
+def test_wiki_llm_invocation_forces_openai_protocol_for_legacy_anthropic(monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.opspilot.services.wiki import build_service
+
+    class FakeModel:
+        openai_api_base = "https://api.anthropic.com"
+        openai_api_key = "sk-ant"
+        model_name = "claude-sonnet"
+        protocol_type = "anthropic"
+        vendor_id = 1
+        vendor = SimpleNamespace(vendor_type="anthropic", skip_ssl_verify=False)
+        context_window_tokens = 8000
+
+    captured = {}
+
+    monkeypatch.setattr(build_service.LLMModel.objects, "select_related", lambda *args: build_service.LLMModel.objects)
+    monkeypatch.setattr(build_service.LLMModel.objects, "get", lambda id: FakeModel())
+
+    def fake_invoke(request, messages):
+        captured["request"] = request
+        return "ok"
+
+    monkeypatch.setattr(build_service.LLMClientFactory, "invoke_isolated", fake_invoke)
+
+    assert build_service._invoke_llm(1, "prompt", force_json=True) == "ok"
+    assert captured["request"].protocol_type == "openai"
+    assert captured["request"].vendor_type == "anthropic"
     assert captured["request"].extra_config["response_format"] == {"type": "json_object"}
 
 
@@ -999,7 +1031,7 @@ def test_budgeted_wiki_llm_raises_on_provider_error(monkeypatch):
 
 @pytest.mark.django_db
 def test_build_from_material_uses_parsed_markdown_instead_of_summary(monkeypatch):
-    from apps.opspilot.models import Material, WikiKnowledgeBase
+    from apps.opspilot.models import WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -1020,7 +1052,7 @@ def test_build_from_material_uses_parsed_markdown_instead_of_summary(monkeypatch
 
 @pytest.mark.django_db
 def test_build_from_material_extracts_facts_from_entire_long_markdown(monkeypatch):
-    from apps.opspilot.models import KnowledgePage, Material, WikiKnowledgeBase
+    from apps.opspilot.models import KnowledgePage, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -1065,7 +1097,7 @@ def test_generate_pages_prompt_asks_for_granular_entity_pages(monkeypatch):
 
 @pytest.mark.django_db
 def test_build_no_model_yields_zero_pages():
-    from apps.opspilot.models import BuildRecord, KnowledgePage, Material, WikiKnowledgeBase
+    from apps.opspilot.models import BuildRecord, KnowledgePage, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], introduction="简介")
@@ -1082,7 +1114,7 @@ def test_build_no_model_yields_zero_pages():
 
 @pytest.mark.django_db
 def test_build_from_material_marks_record_failed_and_material_done_on_error(monkeypatch):
-    from apps.opspilot.models import BuildRecord, Material, WikiKnowledgeBase
+    from apps.opspilot.models import BuildRecord, WikiKnowledgeBase
     from apps.opspilot.services.wiki import build_service
 
     kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")
@@ -1107,7 +1139,7 @@ def test_build_from_material_marks_record_failed_and_material_done_on_error(monk
 @pytest.mark.django_db
 class TestBuildViews:
     def test_material_build_action_and_listings(self, api_client, monkeypatch):
-        from apps.opspilot.models import Material, WikiKnowledgeBase
+        from apps.opspilot.models import WikiKnowledgeBase
         from apps.opspilot.services.wiki import build_service
 
         kb = WikiKnowledgeBase.objects.create(name="kb", team=[1], purpose_md="# P", schema_md="# S", introduction="简介")

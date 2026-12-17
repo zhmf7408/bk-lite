@@ -1,20 +1,11 @@
 """MySQL基础资源查询工具"""
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from mysql.connector import Error
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
-from apps.opspilot.metis.llm.tools.mysql.connection import (
-    build_mysql_normalized_from_runnable,
-    get_mysql_connection_from_item,
-)
-from apps.opspilot.metis.llm.tools.mysql.utils import (
-    calculate_percentage,
-    execute_readonly_query,
-    format_size,
-    safe_json_dumps,
-)
+from apps.opspilot.metis.llm.tools.mysql.connection import build_mysql_normalized_from_runnable, get_mysql_connection_from_item
+from apps.opspilot.metis.llm.tools.mysql.utils import execute_readonly_query, format_size, safe_json_dumps
 
 
 @tool()

@@ -7,13 +7,7 @@ runtime_ocr_config）。只 mock 外部边界（无），其余真实落库后�
 
 import pytest
 
-from apps.opspilot.models.model_provider_mgmt import (
-    EmbedProvider,
-    LLMModel,
-    ModelVendor,
-    OCRProvider,
-    RerankProvider,
-)
+from apps.opspilot.models.model_provider_mgmt import EmbedProvider, LLMModel, ModelVendor, OCRProvider, RerankProvider
 
 pytestmark = pytest.mark.django_db
 
@@ -86,10 +80,11 @@ class TestLLMModelProperties:
         m = LLMModel.objects.create(name="claude", vendor=v)
         assert m.protocol_type == "anthropic"
 
-    def test_protocol_type_deepseek_使用vendor协议(self):
+    def test_protocol_type_deepseek_保存时写成openai(self):
         v = _make_vendor(vendor_type="deepseek", protocol_type="anthropic")
         m = LLMModel.objects.create(name="ds", vendor=v)
-        assert m.protocol_type == "anthropic"
+        assert v.protocol_type == "openai"
+        assert m.protocol_type == "openai"
 
     def test_protocol_type_other_空协议回退openai(self):
         v = _make_vendor(vendor_type="other", protocol_type="")

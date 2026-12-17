@@ -3,13 +3,22 @@
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_core.tools import tool
 
 from apps.opspilot.metis.llm.chain.deepagent_assembly import DeepAgentAssemblyMixin
+from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
+from apps.opspilot.metis.llm.common.tool_shell import tool
 from apps.opspilot.services.python_sandbox.runtime import PythonSandbox
+
+
+class ChatGeneration:
+    def __init__(self, message=None, **kwargs):
+        self.message = message
+
+
+class ChatResult:
+    def __init__(self, generations=None, **kwargs):
+        self.generations = list(generations or [])
 
 
 @pytest.mark.parametrize("async_call", [False, True])
@@ -124,8 +133,7 @@ def test_result_backend_is_run_scoped_and_rejects_symlinks(tmp_path):
 
 
 def test_skill_success_keeps_only_result_readers_available():
-    from langchain.agents.middleware import ModelRequest
-
+    from apps.opspilot.metis.llm.common.agent_hooks import ModelRequest
     from apps.opspilot.metis.llm.middleware.tool_runtime import SkillExecutionGuardMiddleware
 
     messages = [

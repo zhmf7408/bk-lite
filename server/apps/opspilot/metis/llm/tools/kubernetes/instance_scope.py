@@ -5,9 +5,8 @@ from __future__ import annotations
 import copy
 import json
 
-from langchain_core.runnables import RunnableConfig
-
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.kubernetes.connection import get_kubernetes_instances_from_configurable, resolve_kubernetes_instance
 
 # LangGraph configurable 含 callback/accumulator 等带锁对象，禁止 deepcopy 整份 config。

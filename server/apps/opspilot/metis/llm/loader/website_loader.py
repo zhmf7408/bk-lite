@@ -1,18 +1,79 @@
 import base64
-import copy
 import os
 import tempfile
 from typing import List, Optional
 from urllib.parse import urljoin, urlparse
 
-from bs4 import BeautifulSoup
-from langchain_community.document_loaders import RecursiveUrlLoader
-from langchain_community.document_transformers import BeautifulSoupTransformer
-from langchain_core.documents import Document
-from apps.core.logger import opspilot_logger as logger
+from bs4 import BeautifulSoup, NavigableString, Tag
 
+from apps.core.logger import opspilot_logger as logger
 from apps.core.utils.safe_requests import SafeRequestsError, safe_get
 from apps.core.utils.ssrf_validator import SSRFError, SSRFValidator
+from apps.opspilot.metis.llm.loader.document import Document
+
+_TEXT_TAGS = {"p", "li", "div", "a"}
+
+
+def load_site_pages(url: str, max_depth: int) -> list[Document]:
+    """抓起始地址及其子路径。外链不跟。"""
+    start = urlparse(url)
+    prefix = start.path.rstrip("/") or "/"
+    seen: set[str] = set()
+    queue = [(url, 0)]
+    pages: list[Document] = []
+    while queue:
+        page, depth = queue.pop(0)
+        if page in seen:
+            continue
+        seen.add(page)
+        response = safe_get(page, timeout=20, allow_redirects=True)
+        if getattr(response, "status_code", 0) != 200:
+            continue
+        html = response.text
+        pages.append(Document(html, metadata={"source": page}))
+        if depth >= max_depth:
+            continue
+        soup = BeautifulSoup(html, "html.parser")
+        for anchor in soup.find_all("a", href=True):
+            nxt = urljoin(page, anchor["href"])
+            parsed = urlparse(nxt)
+            if parsed.scheme not in {"http", "https"} or parsed.netloc != start.netloc:
+                continue
+            path = parsed.path or "/"
+            if prefix != "/" and not path.startswith(prefix):
+                continue
+            clean = parsed._replace(fragment="", query="").geturl()
+            if clean not in seen:
+                queue.append((clean, depth + 1))
+    return pages
+
+
+def _html_text(html: str) -> str:
+    soup = BeautifulSoup(html or "", "html.parser")
+    for tag in soup.find_all(["script", "style"]):
+        tag.decompose()
+    parts: list[str] = []
+    for element in list(soup.find_all()):
+        if element.name not in _TEXT_TAGS:
+            continue
+        parts.extend(_visible_strings(element))
+        element.decompose()
+    lines = " ".join(parts).split("\n")
+    return " ".join(line.strip() for line in lines if line.strip())
+
+
+def _visible_strings(element):
+    for child in element.children:
+        if isinstance(child, Tag):
+            yield from _visible_strings(child)
+        elif isinstance(child, NavigableString):
+            text = str(child).strip()
+            if not text:
+                continue
+            if element.name == "a" and element.get("href"):
+                yield f"{text} ({element.get('href')})"
+            else:
+                yield text
 
 
 class WebSiteLoader:
@@ -38,15 +99,8 @@ class WebSiteLoader:
         # 公网页面里嵌入的内网/跨域链接不会被抓取，缓解递归爬取 SSRF（BL-NEW-003）。
         # 注意：对「起始域内的页面再 302 跳到内网」这类场景，完整防护仍需在部署侧叠加
         # 出站代理 / 网络 ACL（见修复建议）。
-        loader = RecursiveUrlLoader(
-            validated_url,
-            max_depth=self.max_depth,
-            prevent_outside=True,
-        )
-        web_docs = loader.load()
-
-        transformer = BeautifulSoupTransformer()
-        text_docs = transformer.transform_documents(copy.deepcopy(web_docs))
+        web_docs = load_site_pages(validated_url, self.max_depth)
+        text_docs = [Document(_html_text(doc.page_content), metadata=dict(doc.metadata)) for doc in web_docs]
 
         logger.info(f"网站文本加载完成, 文档数量: {len(text_docs)}")
 

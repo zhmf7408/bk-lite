@@ -5,12 +5,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.chain.context_usage import summarize_llm_context_usage
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest, MessageTrimConfig
 from apps.opspilot.metis.llm.chain.message_trim import trim_messages
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage
 from apps.opspilot.models import SkillConversation, SkillConversationMessage
 from apps.opspilot.services.history_service import HistoryService
 from apps.opspilot.services.llm_context_budget import DEFAULT_CHAT_SCENE_OUTPUT_TOKENS, working_budget_for_model

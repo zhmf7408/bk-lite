@@ -5,13 +5,17 @@ from types import SimpleNamespace
 
 import pytest
 from ag_ui.encoder import EventEncoder
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langgraph.types import Overwrite
 
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest, ChatHistory
 from apps.opspilot.metis.llm.chain.graph import BasicGraph
 from apps.opspilot.metis.llm.chain.nested_stream import make_owned_stream_context, remember_planned_tool_steps
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
+
+
+class Overwrite:
+    def __init__(self, value):
+        self.value = value
 
 
 class _FakeCompiledGraph:
@@ -1977,8 +1981,9 @@ def test_agui_stream_surfaces_node_llm_failure_as_run_error(monkeypatch):
     RUN_STARTED→RUN_FINISHED，前端空白且 llm_call_count=0，日志也看不到原因。
     """
     from langchain_core.language_models.chat_models import BaseChatModel
-    from langchain_core.messages import HumanMessage
     from langgraph.graph import END, StateGraph
+
+    from apps.opspilot.metis.llm.common.chat_message import HumanMessage
 
     async def _never_interrupted(_execution_id):
         return False

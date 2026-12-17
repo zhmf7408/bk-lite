@@ -30,7 +30,7 @@ class ModelVendorSyncService:
         """获取供应商的协议类型"""
         if vendor.vendor_type == "anthropic":
             return "anthropic"
-        # deepseek 和 other 类型支持协议选择
+        # 保存时会把协议列写成 openai。还没再次保存的旧行仍可能留着 anthropic。
         if vendor.vendor_type in ("deepseek", "other"):
             return getattr(vendor, "protocol_type", "openai") or "openai"
         return "openai"

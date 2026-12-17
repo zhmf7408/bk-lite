@@ -8,11 +8,11 @@ import asyncio
 from typing import Any, Dict, List
 from urllib.parse import parse_qs, urlparse
 
-from langchain_mcp_adapters.client import MultiServerMCPClient
+from apps.opspilot.metis.llm.common.mcp_sessions import McpServerClient as MultiServerMCPClient
 
 
 class MCPClient:
-    """MCP 协议客户端 - 基于 langchain_mcp_adapters"""
+    """MCP 协议客户端。"""
 
     def __init__(
         self,
@@ -66,8 +66,6 @@ class MCPClient:
 
             server_config["headers"] = {"Authorization": auth_header}
 
-        # 创建 MultiServerMCPClient 实例
-        # 注意: langchain_mcp_adapters 0.1.0+ 不支持上下文管理器,直接实例化即可
         self._mcp_client = MultiServerMCPClient({"default": server_config})
 
         return self

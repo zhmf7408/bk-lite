@@ -4,8 +4,8 @@ import json
 from typing import Any, Dict, Literal, Optional
 
 from elasticsearch import Elasticsearch
-from langchain_core.runnables import RunnableConfig
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, CredentialValidationError, NormalizedCredentials, normalize_credentials
 
 ES_INSTANCE_FIELDS = ("id", "name", "url", "username", "password", "api_key", "verify_certs", "ca_certs", "client_cert", "client_key")

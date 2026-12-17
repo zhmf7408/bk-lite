@@ -3,10 +3,10 @@ from uuid import uuid4
 
 import pytest
 from django.test import override_settings
-from langchain_core.messages import AIMessage, ToolMessage
 
 from apps.opspilot.metis.llm.chain.graph import BasicGraph
 from apps.opspilot.metis.llm.chain.nested_stream import OWNED_EVENT_QUEUE_KEY
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 from apps.opspilot.metis.llm.middleware.job_confirmation import JOB_TOOL, saved_job_arguments
 from apps.opspilot.metis.llm.middleware.terminal_user_choice import finalize_tool_question
 from apps.opspilot.services.chat_service import _attach_pending_question

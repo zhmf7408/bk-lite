@@ -6,11 +6,11 @@
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
 
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
 from apps.opspilot.metis.llm.common import anthropic_compatible_adapter as adapter
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from apps.opspilot.metis.llm.common.llm_client_factory import LLMClientFactory
 
 pytestmark = pytest.mark.unit
@@ -253,11 +253,10 @@ def test_planner_client_caps_long_invoke_timeout(monkeypatch):
     monkeypatch.setenv("LLM_INVOKE_TIMEOUT", "1900")
     request = BasicLLMRequest(openai_api_base="https://api.openai.com/v1", openai_api_key="test", model="auto")
     client = LLMClientFactory.create_client(request, disable_stream=True, isolated=True, timeout=180, max_retries=0)
-    assert client.request_timeout == 180
+    assert client.timeout == 180
     assert client.max_retries == 0
-    assert client.root_async_client.max_retries == 0
-    read_timeout = getattr(client.root_async_client.timeout, "read", client.root_async_client.timeout)
-    assert read_timeout == 180
+    assert client._sdk_kwargs()["timeout"] == 180
+    assert client._sdk_kwargs()["max_retries"] == 0
 
 
 @pytest.mark.parametrize(
@@ -270,35 +269,25 @@ def test_llm_factory_timeout_has_stable_floor_and_fallback(monkeypatch, raw, exp
     assert LLMClientFactory._resolve_timeout(request) == expected
 
 
-@pytest.mark.parametrize(
-    ("protocol", "capability", "creator"),
-    [
-        ("openai", False, "_create_openai_client"),
-        ("anthropic", False, "_create_anthropic_client"),
-        ("anthropic", True, "_create_anthropic_compatible_client"),
-    ],
-)
-def test_llm_factory_routes_public_client_creation(monkeypatch, protocol, capability, creator):
-    request = BasicLLMRequest(protocol_type=protocol, vendor_type="vendor")
-    created = SimpleNamespace(callbacks=["tracked"])
-    monkeypatch.setattr(
-        "apps.opspilot.metis.llm.common.llm_client_factory.build_anthropic_runtime_capabilities",
-        lambda *_: SimpleNamespace(use_anthropic_compatible_adapter=capability),
-    )
-    selected = monkeypatch.setattr(LLMClientFactory, creator, lambda *_args, **_kwargs: created)
+def test_llm_factory_routes_openai_and_rejects_anthropic(monkeypatch):
+    from apps.opspilot.metis.llm.common.llm_client_factory import RetiredProtocolError
 
-    result = LLMClientFactory.create_client(request, disable_stream=True, isolated=True, timeout=12)
+    created = SimpleNamespace(callbacks=["tracked"])
+    monkeypatch.setattr(LLMClientFactory, "_create_openai_client", lambda *_args, **_kwargs: created)
+    result = LLMClientFactory.create_client(BasicLLMRequest(protocol_type="openai"), disable_stream=True, isolated=True, timeout=12)
     assert result is created
     assert result.callbacks is None
-    assert selected is None
+    with pytest.raises(RetiredProtocolError):
+        LLMClientFactory.create_client(BasicLLMRequest(protocol_type="anthropic", vendor_type="deepseek"), timeout=12)
 
 
-@pytest.mark.parametrize("protocol", ["openai", "anthropic"])
-def test_llm_factory_public_isolated_invocation_routes_protocol(monkeypatch, protocol):
-    request = BasicLLMRequest(protocol_type=protocol)
-    method = "_invoke_isolated_anthropic" if protocol == "anthropic" else "_invoke_isolated_openai"
-    monkeypatch.setattr(LLMClientFactory, method, lambda _request, messages: messages[0])
-    assert LLMClientFactory.invoke_isolated(request, ["answer"]) == "answer"
+def test_llm_factory_public_isolated_invocation_routes_openai(monkeypatch):
+    from apps.opspilot.metis.llm.common.llm_client_factory import RetiredProtocolError
+
+    monkeypatch.setattr(LLMClientFactory, "_invoke_isolated_openai", lambda _request, messages: messages[0])
+    assert LLMClientFactory.invoke_isolated(BasicLLMRequest(protocol_type="openai"), ["answer"]) == "answer"
+    with pytest.raises(RetiredProtocolError):
+        LLMClientFactory.invoke_isolated(BasicLLMRequest(protocol_type="anthropic"), ["answer"])
 
 
 @pytest.mark.parametrize(
@@ -431,39 +420,21 @@ def test_isolated_openai_records_qwen_thinking_flags_and_reasoning_usage(monkeyp
     assert reasoning_body not in str(extra)
 
 
-def test_isolated_anthropic_invocation_separates_system_message(monkeypatch):
-    calls = {}
-    messages_api = SimpleNamespace(create=lambda **kwargs: (calls.update(kwargs) or SimpleNamespace(content=[SimpleNamespace(text="done")])))
-    client = SimpleNamespace(messages=messages_api)
-    monkeypatch.setattr(
-        LLMClientFactory,
-        "_create_isolated_anthropic_client",
-        lambda _request: client,
-    )
-    request = BasicLLMRequest(protocol_type="anthropic", model="claude", temperature=0.4)
-    custom = SimpleNamespace(type="assistant", content="previous")
+def test_openai_messages_map_roles():
+    from apps.opspilot.metis.llm.common.llm_client_factory import _openai_messages
 
-    assert (
-        LLMClientFactory._invoke_isolated_anthropic(
-            request,
-            [
-                {"role": "system", "content": "Be concise"},
-                HumanMessage(content="hello"),
-                custom,
-            ],
-        )
-        == "done"
-    )
-    assert calls == {
-        "model": "claude",
-        "messages": [
-            {"role": "user", "content": "hello"},
-            {"role": "assistant", "content": "previous"},
-        ],
-        "temperature": 0.4,
-        "max_tokens": 4096,
-        "system": "Be concise",
-    }
+    custom = SimpleNamespace(type="ai", content="previous")
+    assert _openai_messages(
+        [
+            {"role": "system", "content": "Be concise"},
+            HumanMessage(content="hello"),
+            custom,
+        ]
+    ) == [
+        {"role": "system", "content": "Be concise"},
+        {"role": "user", "content": "hello"},
+        {"role": "assistant", "content": "previous"},
+    ]
 
 
 def test_stream_isolated_openai_yields_deltas_and_finish_reason(monkeypatch):

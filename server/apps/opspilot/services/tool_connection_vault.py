@@ -14,10 +14,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from langchain_core.runnables import RunnableConfig
-
 from apps.core.utils.team_utils import get_current_team
 from apps.opspilot.metis.llm.common.tool_failure import chat_vault_stop_sentence
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.models import LLMSkill, SkillTools
 from apps.opspilot.services.tool_credential_slot import (
     CUSTOM_SECRET,

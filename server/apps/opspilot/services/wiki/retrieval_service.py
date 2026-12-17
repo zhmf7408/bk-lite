@@ -651,12 +651,11 @@ def hybrid_search(
 
 
 def _qa_basic_llm_request(llm, prompt, *, max_output_tokens):
-    """Build a BasicLLMRequest with the same protocol/vendor wiring as wiki build."""
+    """Build an OpenAI-protocol BasicLLMRequest with the same vendor wiring as wiki build."""
     derived = working_budget_for_model(llm, scene_output_default=max_output_tokens)
     vendor_type = ""
     if getattr(llm, "vendor_id", None):
         vendor_type = str(getattr(llm.vendor, "vendor_type", "") or "")
-    protocol_type = getattr(llm, "protocol_type", None) or "openai"
     return BasicLLMRequest(
         openai_api_base=llm.openai_api_base,
         skip_ssl_verify=vendor_skips_ssl_verify(llm),
@@ -665,7 +664,7 @@ def _qa_basic_llm_request(llm, prompt, *, max_output_tokens):
         temperature=0.2,
         max_output_tokens=derived.output_reserve_tokens,
         user_message=prompt,
-        protocol_type=protocol_type,
+        protocol_type="openai",
         vendor_type=vendor_type,
         extra_config={
             "input_working_tokens": derived.input_working_tokens,

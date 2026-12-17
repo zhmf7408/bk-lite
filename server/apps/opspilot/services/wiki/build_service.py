@@ -235,7 +235,6 @@ def _invoke_llm(
         vendor_type = ""
         if getattr(llm, "vendor_id", None):
             vendor_type = str(getattr(llm.vendor, "vendor_type", "") or "")
-        protocol_type = getattr(llm, "protocol_type", None) or "openai"
         extra_config = {
             "timeout": _wiki_llm_timeout(),
             "input_working_tokens": derived.input_working_tokens,
@@ -244,7 +243,7 @@ def _invoke_llm(
             "suppress_default_thinking": True,
         }
         # OpenAI 兼容协议可请求 json_object；网关不支持时由 factory 自动降级。
-        if force_json and protocol_type == "openai":
+        if force_json:
             extra_config["response_format"] = {"type": "json_object"}
         request = BasicLLMRequest(
             openai_api_base=llm.openai_api_base,
@@ -254,7 +253,7 @@ def _invoke_llm(
             temperature=_wiki_llm_temperature(llm.model_name, vendor_type),
             user_message=prompt,
             max_output_tokens=output_reserve,
-            protocol_type=protocol_type,
+            protocol_type="openai",
             vendor_type=vendor_type,
             extra_config=extra_config,
         )

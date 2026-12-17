@@ -6,14 +6,12 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.callbacks import adispatch_custom_event
-from langchain_core.messages import AIMessage
-
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.agent.tool_execution_planner import is_context_size_error
 from apps.opspilot.metis.llm.chain.context_usage import CONTEXT_USAGE_EVENT, summarize_llm_context_usage
 from apps.opspilot.metis.llm.chain.prepare_llm_context import prepare_messages_for_llm
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, ModelRequest, ModelResponse, adispatch_custom_event
+from apps.opspilot.metis.llm.common.chat_message import AIMessage
 
 _RETRY_LOG_TEMPLATE = "event=llm_context_window_retry failed_stage=model_call error_type=%s"
 

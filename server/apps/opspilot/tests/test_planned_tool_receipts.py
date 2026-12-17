@@ -1,6 +1,5 @@
-from langchain_core.messages import AIMessage, ToolMessage
-
 from apps.opspilot.metis.llm.chain.planned_tool_receipts import latest_tool_receipts, tool_receipt_fingerprint
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 
 
 def test_latest_tool_receipts_keep_results_for_distinct_targets():

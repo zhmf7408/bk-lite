@@ -3,9 +3,11 @@ from typing import Any, Dict, Literal, Optional
 from urllib.parse import urlparse
 
 import redis
-from langchain_core.runnables import RunnableConfig
 from redis import Redis
 from redis.cluster import RedisCluster
+
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
+from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, CredentialValidationError, NormalizedCredentials, normalize_credentials
 
 REDIS_INSTANCE_FIELDS = (
     "id",
@@ -249,15 +251,6 @@ def test_redis_instance(instance: Dict[str, Any]) -> bool:
         if isinstance(client, Redis):
             client.close()
 
-
-from apps.opspilot.metis.llm.tools.common.credentials import (
-    CredentialAdapter,
-    CredentialItem,
-    CredentialValidationError,
-    NormalizedCredentials,
-    execute_with_credentials,
-    normalize_credentials,
-)
 
 REDIS_FLAT_FIELDS = [
     "url",

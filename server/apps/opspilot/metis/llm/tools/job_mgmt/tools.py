@@ -3,11 +3,10 @@
 import json
 from typing import Annotated, Literal
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from pydantic import Field, model_validator
 
 from apps.opspilot.metis.llm.common.tool_input import register_input_replay, user_input_artifact
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.services.job_tool_service import (
     LIBRARY_SELECTION_OWNER,
     TARGET_SOURCE_ALIASES,

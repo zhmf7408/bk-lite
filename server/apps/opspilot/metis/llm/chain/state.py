@@ -1,6 +1,8 @@
-from typing import TypedDict, Annotated
+from typing import Annotated, TypedDict
 
-from langgraph.graph import add_messages
+
+def add_messages(left, right):
+    return list(left or []) + list(right or [])
 
 
 class BasicState(TypedDict):

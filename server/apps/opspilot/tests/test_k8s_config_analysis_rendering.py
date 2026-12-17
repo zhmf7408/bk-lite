@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from apps.opspilot.metis.llm.common.chat_message import SystemMessage, ToolMessage
+
 for _mod_name in ("oracledb", "pyodbc"):
     sys.modules.setdefault(_mod_name, types.ModuleType(_mod_name))
 
@@ -15,8 +17,6 @@ sys.modules.setdefault("falkordb", _falkordb)
 _falkordb_asyncio = types.ModuleType("falkordb.asyncio")
 setattr(_falkordb_asyncio, "FalkorDB", type("FalkorDB", (), {}))
 sys.modules.setdefault("falkordb.asyncio", _falkordb_asyncio)
-
-from langchain_core.messages import SystemMessage, ToolMessage  # noqa: E402
 
 from apps.opspilot.metis.llm.chain.k8s_report_tools import (  # noqa: E402
     build_config_analysis_report_payload,

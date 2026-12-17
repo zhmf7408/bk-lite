@@ -2,8 +2,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import ToolMessage
 
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 from apps.opspilot.metis.llm.middleware.job_confirmation import JOB_TOOL, ToolCallReplayMiddleware
 from apps.opspilot.metis.llm.tools.job_mgmt.tools import job_mgmt_run_custom
 from apps.opspilot.services.job_tool_service import job_followup_receipt

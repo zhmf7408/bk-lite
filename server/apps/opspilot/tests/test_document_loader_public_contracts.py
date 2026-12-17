@@ -9,24 +9,20 @@ import pandas as pd
 import pydantic.root_model  # noqa: F401
 import pytest
 from docx import Document as WordDocument
-from langchain_core.documents import Document
 from pptx import Presentation
 from pptx.util import Inches
 
 from apps.opspilot.metis.llm.loader import pdf_loader, website_loader
 from apps.opspilot.metis.llm.loader.doc_loader import DocLoader
+from apps.opspilot.metis.llm.loader.document import Document
 from apps.opspilot.metis.llm.loader.excel_loader import ExcelLoader
 from apps.opspilot.metis.llm.loader.pdf_loader import PDFLoader
 from apps.opspilot.metis.llm.loader.ppt_loader import PPTLoader
 from apps.opspilot.metis.llm.loader.website_loader import WebSiteLoader
 
-
 pytestmark = pytest.mark.unit
 
-PNG_1X1 = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
-    "+A8AAQUBAScY42YAAAAASUVORK5CYII="
-)
+PNG_1X1 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk" "+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
 
 class OCRFromFile:
@@ -122,9 +118,7 @@ def test_doc_loader_reads_paragraphs_tables_and_images(tmp_path):
 
     docs = DocLoader(str(source), ocr=ocr, mode="paragraph").load()
 
-    assert docs[0].page_content == (
-        "Database Runbook\nRestart only after draining traffic."
-    )
+    assert docs[0].page_content == ("Database Runbook\nRestart only after draining traffic.")
     assert docs[1].metadata == {"format": "table"}
     assert "| postgres | dba |" in docs[1].page_content
     assert docs[2].metadata["format"] == "image"
@@ -220,11 +214,7 @@ def test_pdf_loader_reads_real_pages_and_ocr_image(tmp_path):
     with patch.object(pdf_loader, "read_pdf", side_effect=[[], []]):
         docs = PDFLoader(str(source), ocr=ocr, load_mode="page").load()
 
-    assert any(
-        doc.metadata == {"format": "text", "page": 1}
-        and "Maintenance window" in doc.page_content
-        for doc in docs
-    )
+    assert any(doc.metadata == {"format": "text", "page": 1} and "Maintenance window" in doc.page_content for doc in docs)
     image_doc = next(doc for doc in docs if doc.metadata["format"] == "image")
     assert image_doc.page_content == "topology"
     assert image_doc.metadata["page"] == 1
@@ -249,19 +239,10 @@ def test_pdf_loader_full_mode_ignores_overlapping_table_text(tmp_path):
 def test_website_loader_transforms_html_and_ocr_images():
     web_docs = [
         Document(
-            "<html><body><h1>Status</h1><p>Healthy</p>"
-            '<img src="/diagram.png" alt="Topology"></body></html>',
+            "<html><body><h1>Status</h1><p>Healthy</p>" '<img src="/diagram.png" alt="Topology"></body></html>',
             metadata={"source": "https://93.184.216.34/docs/index.html"},
         )
     ]
-
-    class ExternalCrawler:
-        def __init__(self, url, **kwargs):
-            self.url = url
-            self.kwargs = kwargs
-
-        def load(self):
-            return web_docs
 
     ocr = OCRFromBase64("primary -> replica")
     response = SimpleNamespace(
@@ -270,7 +251,8 @@ def test_website_loader_transforms_html_and_ocr_images():
         content=PNG_1X1,
     )
     with (
-        patch.object(website_loader, "RecursiveUrlLoader", ExternalCrawler),
+        patch.object(website_loader.SSRFValidator, "validate", return_value="https://93.184.216.34/docs/index.html"),
+        patch.object(website_loader, "load_site_pages", return_value=web_docs),
         patch.object(website_loader, "safe_get", return_value=response),
     ):
         docs = WebSiteLoader(

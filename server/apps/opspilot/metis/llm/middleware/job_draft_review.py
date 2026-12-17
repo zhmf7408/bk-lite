@@ -6,11 +6,11 @@ import posixpath
 import re
 from collections.abc import Sequence
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel, Field, StrictBool
 
 from apps.opspilot.metis.llm.chain.nested_stream import isolated_child_callback_context
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage, SystemMessage, ToolMessage
 from apps.opspilot.metis.llm.common.job_target_choice import selected_job_target_args, selected_job_targets
 from apps.opspilot.metis.llm.middleware.job_confirmation import JOB_TOOL
 from apps.opspilot.metis.llm.tools.rpc_identity import configurable_from_config

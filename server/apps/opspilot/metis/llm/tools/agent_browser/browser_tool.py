@@ -12,13 +12,10 @@ from typing import Any, Dict, Optional
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from langchain_core.tools import tool
-from apps.core.logger import opspilot_logger as logger
 
-from apps.opspilot.metis.llm.tools.common.browser_security import (
-    redact_command_args,
-    validate_browser_url,
-)
+from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import tool
+from apps.opspilot.metis.llm.tools.common.browser_security import redact_command_args, validate_browser_url
 from apps.opspilot.utils.execution_interrupt import is_interrupt_requested
 
 _DEFAULT_SCREENSHOT_DIR = Path(__file__).resolve().parents[6] / "tmp" / "agent-browser"

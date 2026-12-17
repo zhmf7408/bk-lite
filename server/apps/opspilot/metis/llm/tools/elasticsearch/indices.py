@@ -1,6 +1,4 @@
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.elasticsearch.connection import get_es_client
 from apps.opspilot.metis.llm.tools.elasticsearch.utils import build_error_response, build_success_response, require_confirm
 

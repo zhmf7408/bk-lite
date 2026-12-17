@@ -1,19 +1,14 @@
 """MySQL动态SQL查询工具 - 安全的动态查询生成和执行"""
 
 import re
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from mysql.connector import Error
+from pydantic import Field
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
-from apps.opspilot.metis.llm.tools.common.sql_guard import (
-    SENSITIVE_COLUMNS,
-    detect_select_star,
-    filter_sensitive_columns,
-    sanitize_db_error,
-)
+from apps.opspilot.metis.llm.tools.common.sql_guard import SENSITIVE_COLUMNS, detect_select_star, filter_sensitive_columns, sanitize_db_error
 from apps.opspilot.metis.llm.tools.mysql.connection import build_mysql_normalized_from_runnable, get_mysql_connection_from_item
 from apps.opspilot.metis.llm.tools.mysql.utils import execute_readonly_query, safe_json_dumps, validate_sql_safety
 
@@ -86,7 +81,7 @@ def get_table_schema_details(
 
 @tool()
 def search_tables_by_keyword(
-    keyword: str,
+    keyword: Annotated[str, Field(description="在表名、表注释、列名、列注释里做包含匹配。不是 SQL，也不匹配表里的数据行。")],
     database: Optional[str] = None,
     instance_name: Optional[str] = None,
     instance_id: Optional[str] = None,
@@ -143,7 +138,7 @@ def search_tables_by_keyword(
 
 @tool()
 def execute_safe_select(
-    query: str,
+    query: Annotated[str, Field(description="一条只读 SELECT，按原文执行。不会把自然语言改写成 SQL。合法 SQL 返回 0 行就是没有数据。")],
     database: Optional[str] = None,
     instance_name: Optional[str] = None,
     instance_id: Optional[str] = None,
@@ -204,7 +199,7 @@ def execute_safe_select(
 
 @tool()
 def explain_query_plan(
-    query: str,
+    query: Annotated[str, Field(description="一条只读 SELECT，工具会在前面加 EXPLAIN。不是自然语言。")],
     database: Optional[str] = None,
     instance_name: Optional[str] = None,
     instance_id: Optional[str] = None,

@@ -6,15 +6,12 @@ from collections import Counter
 from itertools import takewhile
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import hook_config
-from langchain_core.callbacks import dispatch_custom_event
-from langchain_core.messages import AIMessage, ToolMessage
-from langchain_core.runnables.config import ensure_config
 from pydantic import ValidationError
 
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.chain.nested_stream import publish_owned_custom_event_nowait
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, dispatch_custom_event, ensure_config, hook_config
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 from apps.opspilot.metis.llm.common.job_target_choice import (
     INVENTORY_TOOLS,
     OTHER_JOB_TARGET,

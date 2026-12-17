@@ -1,11 +1,10 @@
 import re
 from typing import Any, Dict, List, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
 from apps.core.utils.time_util import format_rfc3339_utc
+from apps.opspilot.metis.llm.common.empty_result import EMPTY_RESULT_RULE
 from apps.opspilot.metis.llm.common.tool_input import user_input_artifact
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.mlops.monitor_store import record_monitor_metric_query
 from apps.opspilot.metis.llm.tools.monitor.utils import call_monitor_rpc, resolve_metric_window, wrap_error, wrap_success
 from apps.opspilot.metis.llm.tools.search_terms import accepted_model_keyword, user_message_from_config
@@ -20,9 +19,7 @@ _UNKNOWN_METRIC_HINT = (
     "用户原文已经写出指标名时，keyword 用该指标名，不要改成类别词。"
     "不要 request_user_choice 让用户手填指标名；只命中一个就直接查，没命中或命中多个再让用户选。"
 )
-_EMPTY_SERIES_HINT = (
-    "本次查询成功但无时序点（空矩阵/seriesMatched=0）是有效结论，不是参数错误。" "空值表示当前窗口没有数据，禁止写成参数无效，禁止让用户检查时间范围、step、instance_ids、dimensions。" "禁止改这些参数重试。直接告知用户当前窗口没有该指标数据。"
-)
+_EMPTY_SERIES_HINT = EMPTY_RESULT_RULE
 
 
 def _summarize_monitor_metrics(data: Any) -> list:
@@ -234,9 +231,8 @@ def monitor_list_instance_metrics(
         "禁止用 name、IP、id、cmdb_id，禁止用 CMDB 的 inst_id、inst_uuid、_id，禁止传负数，列表里没有的值不要编造。"
         "可省略 start/end（默认近1小时）。没写时区的时间按当前用户时区理解，不要当成 UTC；写了 Z 或 ±HH:MM 则按该偏移。"
         "禁止建议 top/htop/SSH。"
-        "同一实例同一指标只查一次。空矩阵、无时序、空值是查询成功但没有数据，不是参数错误；"
-        "禁止把空值写成参数无效，禁止让用户检查时间范围、step、instance_ids、dimensions，也禁止因此重试。"
-        "只有缺参或类型不对才是参数错误。有数值就按数值回答。"
+        "同一实例同一指标，参数已经符合上述说明时只查一次。"
+        "空矩阵、无时序或空值就是没有数据。有数值就按数值回答。"
     )
 )
 def monitor_query_metric_data(

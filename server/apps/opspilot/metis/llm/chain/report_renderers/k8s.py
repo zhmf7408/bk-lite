@@ -17,7 +17,7 @@ import json
 import uuid
 from typing import Any
 
-from langchain_core.messages import BaseMessage, SystemMessage
+from apps.opspilot.metis.llm.common.chat_message import BaseMessage, SystemMessage
 
 # 用相对导入拿 registry / register_*,不依赖 k8s_report_tools shim
 from . import register_renderer, register_tool_result_capability

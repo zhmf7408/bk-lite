@@ -10,10 +10,6 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.exceptions import OutputParserException
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.tools import tool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, create_model
 
 from apps.opspilot.metis.llm.chain.entity import JOB_RECEIPT_ANALYSIS_FINAL, JOB_TASK_OUTCOME_EVENT, PLANNED_EXECUTION_ACTIVITY_EVENT
@@ -23,9 +19,12 @@ from apps.opspilot.metis.llm.chain.nested_stream import (
     owned_stream_context,
     publish_owned_custom_event,
 )
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, ModelRequest, ModelResponse, OutputParserException
 from apps.opspilot.metis.llm.common.anthropic_capabilities import build_anthropic_runtime_capabilities, normalize_tool_choice_for_capabilities
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage, message_role
 from apps.opspilot.metis.llm.common.llm_error_diagnostics import classify_llm_error
 from apps.opspilot.metis.llm.common.tool_input import tool_input_request
+from apps.opspilot.metis.llm.common.tool_shell import tool
 from apps.opspilot.services.job_followup_evidence import (
     followup_evidence_for_review,
     grounded_probe_responses,
@@ -789,14 +788,14 @@ def saved_job_arguments(pending):
     call_id = None
     confirmed_arguments = {}
     for message in reversed(deserialize_evidence(pending.get("evidence_messages"))):
-        if isinstance(message, ToolMessage) and message.name == JOB_TOOL and isinstance(message.artifact, dict):
+        if message_role(message) == "tool" and message.name == JOB_TOOL and isinstance(message.artifact, dict):
             confirmation = message.artifact.get("job_confirmation") or {}
             if confirmation.get("id") == proposal_id:
                 call_id = message.tool_call_id
                 confirmed_arguments = {
                     key: confirmation[key] for key in ("target_ids", "target_source", "timeout") if confirmation.get(key) is not None
                 }
-        elif call_id and isinstance(message, AIMessage):
+        elif call_id and message_role(message) == "ai":
             for call in message.tool_calls:
                 if call["id"] == call_id and call["name"] == JOB_TOOL:
                     return {**call["args"], **confirmed_arguments}
@@ -811,7 +810,7 @@ def saved_input_replay(pending, selected_option, tools):
         raise ValueError("无法验证这张卡片的选项，请重新发起请求。")
     issuer = None
     for message in reversed(deserialize_evidence(pending.get("evidence_messages"))):
-        if isinstance(message, ToolMessage) and message.tool_call_id == call_id:
+        if message_role(message) == "tool" and message.tool_call_id == call_id:
             request = tool_input_request(message)
             if not request or request["question"] != pending.get("question") or request["options"] != [option["label"] for option in options]:
                 break
@@ -822,7 +821,7 @@ def saved_input_replay(pending, selected_option, tools):
             if accepts is None or not accepts(request):
                 return None
             issuer = tool.name
-        elif issuer and isinstance(message, AIMessage):
+        elif issuer and message_role(message) == "ai":
             for call in message.tool_calls:
                 if call["id"] == call_id and call["name"] == issuer:
                     return call

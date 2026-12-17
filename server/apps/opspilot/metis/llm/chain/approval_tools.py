@@ -4,13 +4,12 @@ from __future__ import annotations
 import time
 import uuid
 
-from langchain_core.callbacks import dispatch_custom_event
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import StructuredTool
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import Field as PydanticField
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.agent_hooks import dispatch_custom_event
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, StructuredTool
 from apps.opspilot.metis.llm.middleware.terminal_user_choice import finalize_user_choice, guard_rejection
 from apps.opspilot.metis.llm.tools.common.user_choice_guard import AskUserInput
 from apps.opspilot.services.approval import wait_for_approval

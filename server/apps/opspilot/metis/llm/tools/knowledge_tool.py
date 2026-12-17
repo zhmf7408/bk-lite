@@ -11,10 +11,10 @@
 
 from typing import Any, Callable, Dict, List, Optional
 
-from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 
 
 class KnowledgeRetrieveInput(BaseModel):
@@ -110,10 +110,7 @@ def build_knowledge_retrieve_tool(
     return StructuredTool.from_function(
         func=_retrieve,
         name="knowledge_retrieve",
-        description=(
-            "从配置的知识库中按需检索相关资料。当你需要产品/运维/业务领域知识来回答问题时调用本工具。"
-            "传入清晰的自然语言查询 query；可选传入 kb_ids 限定检索范围。返回带来源标签的知识片段文本。"
-        ),
+        description=("从配置的知识库中按需检索相关资料。当你需要产品/运维/业务领域知识来回答问题时调用本工具。" "传入清晰的自然语言查询 query；可选传入 kb_ids 限定检索范围。返回带来源标签的知识片段文本。"),
         args_schema=KnowledgeRetrieveInput,
         # 透传 resolved_search_fn(注入的 search_fn)便于集成时校验实际使用的检索实现
         metadata={"default_search_fn": resolved_search_fn},

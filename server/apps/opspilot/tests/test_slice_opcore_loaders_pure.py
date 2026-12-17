@@ -5,13 +5,11 @@
 ExcelLoader.dataframe_to_excel_format_string 用真实 pandas DataFrame 断言制表符格式。
 """
 
-import pydantic.root_model  # noqa
-
 import pandas as pd
+import pydantic.root_model  # noqa
 import pytest
 
-from langchain_core.documents import Document
-
+from apps.opspilot.metis.llm.loader.document import Document
 from apps.opspilot.metis.llm.loader.excel_loader import ExcelLoader
 from apps.opspilot.metis.llm.loader.markdown_loader import MarkdownLoader
 from apps.opspilot.metis.llm.loader.raw_loader import RawLoader

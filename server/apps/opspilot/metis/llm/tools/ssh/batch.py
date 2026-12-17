@@ -3,9 +3,7 @@
 import concurrent.futures
 from typing import Any, Dict, List, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.ssh.execute import ssh_execute_command
 from apps.opspilot.metis.llm.tools.ssh.transfer import upload_file
 

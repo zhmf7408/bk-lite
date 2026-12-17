@@ -556,8 +556,7 @@ def test_unmapped_user_does_not_get_a_list():
 
 
 def test_tool_exception_middleware_does_not_rewrite_the_choice():
-    from langchain_core.messages import ToolMessage
-
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
     from apps.opspilot.metis.llm.middleware.tool_runtime import ToolExceptionAsResultMiddleware
 
     middleware = ToolExceptionAsResultMiddleware()

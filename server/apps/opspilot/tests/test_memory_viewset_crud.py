@@ -246,6 +246,37 @@ def test_test_write_validates_input_rule_and_model(monkeypatch):
     assert body["message"] == "LLM 调用失败: llm down"
 
 
+def test_test_write_forces_openai_protocol_for_legacy_anthropic(monkeypatch):
+    from apps.opspilot.models.model_provider_mgmt import ModelVendor
+
+    user = _superuser()
+    vendor = ModelVendor.objects.create(
+        name="legacy-anthropic",
+        vendor_type="anthropic",
+        api_base="https://api.anthropic.com",
+        api_key="sk-ant",
+        team=[1],
+    )
+    llm = LLMModel.objects.create(name="claude", model="claude-3", vendor=vendor, team=[1])
+    assert llm.protocol_type == "anthropic"
+    captured = {}
+
+    def create_client(request, **_kwargs):
+        captured["request"] = request
+        return SimpleNamespace(invoke=lambda messages: SimpleNamespace(content="规范化结果"))
+
+    monkeypatch.setattr("apps.opspilot.viewsets.memory_view.LLMClientFactory.create_client", create_client)
+    view = MemorySpaceViewSet.as_view({"post": "test_write"})
+    response = _call(
+        view,
+        factory.post("/", {"input": "原文", "write_rule": "整理", "model_id": llm.id}, format="json"),
+        user,
+    )
+
+    assert response.status_code == 200
+    assert captured["request"].protocol_type == "openai"
+
+
 def test_memory_retrieve_content_limit_truncates_without_full_payload():
     user = _superuser()
     space = MemorySpace.objects.create(name="限流空间", team=[1], scope=MemorySpace.SCOPE_TEAM)

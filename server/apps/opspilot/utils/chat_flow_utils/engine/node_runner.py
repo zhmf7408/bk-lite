@@ -204,7 +204,11 @@ class NodeRunnerMixin:
                 context.output_data = result
                 self._update_node_execution_order(node_id)
                 self._record_node_execution_result(node_id, context)
-                logger.warning(f"节点 {node_id}({node_type}) 业务失败: {error_text}")
+                logger.warning(
+                    "event=node_business_failed node_id=%s node_type=%s failed_stage=node",
+                    node_id,
+                    node_type,
+                )
                 return NodeResult(
                     ok=False,
                     node_id=node_id,

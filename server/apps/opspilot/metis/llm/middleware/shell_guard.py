@@ -24,10 +24,9 @@ import os
 import re
 from typing import Any, Callable
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import ToolMessage
-
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
 # 受管控的工具名（deepagents 的 shell 工具固定叫 execute）
 GUARDED_TOOL_NAME = "execute"
@@ -58,7 +57,7 @@ _DEFAULT_DENY_RULES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _load_deny_rules() -> list[tuple[str, "re.Pattern[str]"]]:
+def _load_deny_rules() -> list[tuple[str, re.Pattern[str]]]:
     """编译默认黑名单 + 环境变量追加的自定义规则。"""
     rules: list[tuple[str, re.Pattern[str]]] = []
     for name, pattern in _DEFAULT_DENY_RULES:
@@ -80,7 +79,7 @@ def _load_deny_rules() -> list[tuple[str, "re.Pattern[str]"]]:
     return rules
 
 
-def match_denied_rule(command: str, rules: list[tuple[str, "re.Pattern[str]"]]) -> str | None:
+def match_denied_rule(command: str, rules: list[tuple[str, re.Pattern[str]]]) -> str | None:
     """返回第一个命中的规则名；未命中返回 None。纯函数，便于单测。"""
     if not command:
         return None
@@ -93,7 +92,7 @@ def match_denied_rule(command: str, rules: list[tuple[str, "re.Pattern[str]"]]) 
 class ShellGuardMiddleware(AgentMiddleware):
     """拦截 ``execute`` 工具的高危命令（黑名单，默认放行其余）。"""
 
-    def __init__(self, deny_rules: list[tuple[str, "re.Pattern[str]"]] | None = None) -> None:
+    def __init__(self, deny_rules: list[tuple[str, re.Pattern[str]]] | None = None) -> None:
         super().__init__()
         self._enabled = os.getenv("OPSPILOT_SHELL_GUARD_DISABLE", "0") != "1"
         self._rules = deny_rules if deny_rules is not None else _load_deny_rules()
@@ -112,10 +111,7 @@ class ShellGuardMiddleware(AgentMiddleware):
             return None
         logger.warning("[ShellGuard] 拦截高危命令[%s]: %s", hit, command[:300])
         return ToolMessage(
-            content=(
-                f"⛔ 命令被安全策略拦截（命中：{hit}）。该命令属于高危/破坏性操作，已拒绝执行。\n"
-                f"如确需执行，请改用更小范围、可逆的命令，或联系管理员调整策略。"
-            ),
+            content=(f"⛔ 命令被安全策略拦截（命中：{hit}）。该命令属于高危/破坏性操作，已拒绝执行。\n" f"如确需执行，请改用更小范围、可逆的命令，或联系管理员调整策略。"),
             tool_call_id=call.get("id", ""),
             name=GUARDED_TOOL_NAME,
             status="error",

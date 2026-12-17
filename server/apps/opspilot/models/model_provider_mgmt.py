@@ -48,6 +48,8 @@ class ModelVendor(models.Model, EncryptMixin):
         return value.startswith("gAAAAA")
 
     def save(self, *args, **kwargs):
+        # 协议只保留 OpenAI。供应商类型仍为 anthropic 的旧行由模型属性识别，对话不再启动。
+        self.protocol_type = "openai"
         # 仅当 api_key 尚未加密时才加密，避免重复加密；同时保证任何写入路径（含 update 后再 save）都不会落库明文
         if self.api_key and not self._is_encrypted(self.api_key):
             vendor_data = {"api_key": self.api_key}
@@ -114,7 +116,7 @@ class LLMModel(models.Model, EncryptMixin):
             return "openai"
         if self.vendor.vendor_type == "anthropic":
             return "anthropic"
-        # deepseek 和 other 类型支持协议选择
+        # 保存时会把协议列写成 openai。还没再次保存的旧行仍可能留着 anthropic，对话靠这里认出来。
         if self.vendor.vendor_type in ("deepseek", "other"):
             return self.vendor.protocol_type or "openai"
         return "openai"

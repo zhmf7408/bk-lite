@@ -7,12 +7,38 @@ Shared helpers for validating connectivity to Anthropic-protocol endpoints
 
 from typing import Any, List, Optional
 
-from langchain_core.callbacks.manager import CallbackManagerForLLMRun
-from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-
 from apps.core.utils.safe_requests import safe_post_llm_endpoint
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, BaseMessage
+
+
+class CallbackManagerForLLMRun:
+    pass
+
+
+class BaseChatModel:
+    def __init__(self, **kwargs: Any) -> None:
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def model_copy(self, *, update: dict | None = None):
+        data = dict(self.__dict__)
+        data.update(update or {})
+        return type(self)(**data)
+
+
+class ChatGeneration:
+    def __init__(self, message=None, **kwargs: Any) -> None:
+        self.message = message
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+
+class ChatResult:
+    def __init__(self, generations=None, **kwargs: Any) -> None:
+        self.generations = list(generations or [])
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
 
 _ANTHROPIC_DEFAULT_BASE = "https://api.anthropic.com"
 _ANTHROPIC_VERSION = "2023-06-01"

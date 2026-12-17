@@ -17,6 +17,8 @@ import threading
 import uuid
 from pathlib import Path
 
+from apps.opspilot.services.python_sandbox.protocol import ExecuteResponse
+
 
 class SandboxUnavailable(RuntimeError):
     """The task workspace or local execution process is unavailable."""
@@ -183,8 +185,6 @@ class PythonSandbox:
                 process.kill()
 
     def _run(self, args, *, timeout, env=None):
-        from deepagents.backends.protocol import ExecuteResponse
-
         if timeout <= 0:
             raise ValueError("timeout must be positive")
         with self._execution_lock:
@@ -271,8 +271,6 @@ class PythonSandbox:
             script.unlink(missing_ok=True)
 
     def execute_command(self, command: str, *, timeout: int = 120, env: dict[str, str] | None = None):
-        from deepagents.backends.protocol import ExecuteResponse
-
         if not isinstance(command, str) or not command.strip():
             return ExecuteResponse(output="命令不能为空", exit_code=1, truncated=False)
         shell = resolve_posix_shell()

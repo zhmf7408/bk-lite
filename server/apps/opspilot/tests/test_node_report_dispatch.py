@@ -234,7 +234,7 @@ def test_deepagent_does_not_expose_repair_workflow_tools_for_single_capability(c
 
 @pytest.mark.asyncio
 async def test_pending_analysis_deterministically_runs_choice_then_repair_report():
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report", "repair_diff_report"])
     choice_tool = MagicMock()
@@ -267,9 +267,8 @@ async def test_pending_analysis_deterministically_runs_choice_then_repair_report
 
 def test_find_pending_analysis_ignores_dangling_choice_tool_call():
     """调用上限留下未完成的 request_user_choice AI tool_call 时，仍应进入确定性修复闭环。"""
-    from langchain_core.messages import AIMessage, ToolMessage
-
     from apps.opspilot.metis.llm.chain.report_renderers.k8s import find_pending_k8s_analysis_choice
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 
     messages = [
         ToolMessage(
@@ -298,7 +297,7 @@ def test_find_pending_analysis_ignores_dangling_choice_tool_call():
 
 @pytest.mark.asyncio
 async def test_pending_repair_writes_markers_so_second_pass_is_noop():
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report", "repair_diff_report"])
     choice_tool = MagicMock()
@@ -343,7 +342,7 @@ async def test_pending_repair_writes_markers_so_second_pass_is_noop():
 
 @pytest.mark.asyncio
 async def test_pending_analysis_uses_full_details_from_runnable_config_cache():
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report", "repair_diff_report"])
     choice_tool = MagicMock()
@@ -433,9 +432,9 @@ async def test_sixty_object_choice_emits_one_repair_diff_event_from_full_cache(
     expected_target_labels,
 ):
     """60 对象选择完成后必须从完整缓存生成且只推送一张修复对比卡。"""
-    from langchain_core.messages import AIMessage, ToolMessage
     from langchain_core.runnables import RunnableLambda
 
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
     from apps.opspilot.utils.pending_question import store_k8s_analysis_details
 
     execution_id = f"exec-sixty-repair-event-{expected_type.lower()}"
@@ -521,9 +520,9 @@ async def test_slow_docx_generation_still_emits_download_for_severity_choice():
     """下载报告是双 capability 闭环必达结果，不能因固定 5 秒阈值静默丢失。"""
     import time
 
-    from langchain_core.messages import AIMessage, ToolMessage
     from langchain_core.runnables import RunnableLambda
 
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
     from apps.opspilot.utils.pending_question import store_k8s_analysis_details
 
     execution_id = "exec-slow-severity-download"
@@ -600,230 +599,6 @@ async def test_slow_docx_generation_still_emits_download_for_severity_choice():
 
 
 @pytest.mark.asyncio
-async def test_deep_wrapper_checks_pending_repair_against_full_message_history():
-    """HITL 恢复后分析在旧消息、选择在新消息时，状态机仍必须看到完整历史。"""
-    from types import SimpleNamespace
-
-    from langchain_core.messages import AIMessage, ToolMessage
-    from langchain_core.tools import StructuredTool
-
-    node = _make_node(skill_capabilities=["config_analysis_report", "repair_diff_report"])
-    graph_builder = MagicMock()
-    analysis = ToolMessage(
-        name="analyze_deployment_configurations",
-        tool_call_id="analysis-before-resume",
-        content='{"problematic":60,"issues_detail":[{"severity":"high","issue":"缺探针","count":60}]}',
-    )
-    choice = ToolMessage(
-        name="request_user_choice",
-        tool_call_id="choice-after-resume",
-        content="用户回答: 全部一次性展示。请继续。",
-    )
-    final_answer = AIMessage(content="已处理用户选择")
-    final_messages = [analysis, choice, final_answer]
-    deep_agent = MagicMock()
-    deep_agent.ainvoke = AsyncMock(return_value={"messages": final_messages})
-    node._run_pending_k8s_repair_workflow = AsyncMock(return_value=True)
-    node._post_process_tool_results = MagicMock()
-    node.get_llm_client = MagicMock(return_value=object())
-    # 提供业务工具，避免走轻量直答短路
-    node._collect_deepagent_tools = MagicMock(
-        return_value=[
-            StructuredTool.from_function(func=lambda: "ok", name="analyze_deployment_configurations", description="analyze"),
-        ]
-    )
-    node._build_skill_backend_and_sources = MagicMock(return_value=(None, [], None))
-    node._build_interrupt_on = MagicMock(return_value=None)
-    graph_request = SimpleNamespace(system_message_prompt="", skill_id=1)
-
-    with (
-        patch("apps.opspilot.metis.llm.chain.node.TemplateLoader.render_template", return_value="system"),
-        patch("apps.opspilot.metis.llm.chain.node.create_planned_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.create_deep_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.is_progressive_tools_enabled", return_value=False),
-    ):
-        await node.build_deepagent_nodes(graph_builder)
-        wrapper = graph_builder.add_node.call_args.args[1]
-        await wrapper(
-            {"messages": [analysis, choice]},
-            {"configurable": {"graph_request": graph_request, "execution_id": "resume-full-history"}},
-        )
-
-    workflow_messages = node._run_pending_k8s_repair_workflow.await_args.args[0]
-    assert workflow_messages == final_messages
-
-
-@pytest.mark.asyncio
-async def test_deep_wrapper_repair_workflow_uses_collected_messages_after_step_compaction():
-    """分步执行步间压缩后 final_messages 无分析 ToolMessage 时，仍须用 collected 历史跑修复闭环。"""
-    from types import SimpleNamespace
-
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-    from langchain_core.tools import StructuredTool
-
-    from apps.opspilot.metis.llm.agent.tool_execution_planner import ToolExecutionPlan, ToolExecutionStep
-
-    node = _make_node(skill_capabilities=["config_analysis_report", "repair_diff_report"])
-    graph_builder = MagicMock()
-    analysis = ToolMessage(
-        name="analyze_deployment_configurations",
-        tool_call_id="analysis-compacted",
-        content=(
-            '{"cluster_name":"Kubernetes","problematic":1,' '"issues_detail":[{"severity":"high","issue":"未配置资源限制","count":1,"workloads":["api"]}]}'
-        ),
-    )
-    step_ai = AIMessage(content="本步分析完成")
-    compact_summary = HumanMessage(
-        content="【步骤摘要】分析完成",
-        additional_kwargs={"opspilot_planned_execution": True},
-    )
-    final_answer = AIMessage(content="仅基于摘要给出文字建议，无对比卡")
-
-    call_count = {"n": 0}
-
-    async def _ainvoke(payload, config=None):
-        call_count["n"] += 1
-        if call_count["n"] == 1:
-            # 执行步：返回分析工具结果
-            return {"messages": list(payload.get("messages") or []) + [analysis, step_ai]}
-        # 总结步：上下文已压缩，没有分析 ToolMessage
-        return {"messages": [compact_summary, final_answer]}
-
-    deep_agent = MagicMock()
-    deep_agent.ainvoke = AsyncMock(side_effect=_ainvoke)
-    node._run_pending_k8s_repair_workflow = AsyncMock(return_value=True)
-    node._post_process_tool_results = MagicMock()
-    node.get_llm_client = MagicMock(return_value=object())
-    analyze_tool = StructuredTool.from_function(
-        func=lambda: "ok",
-        name="analyze_deployment_configurations",
-        description="analyze",
-    )
-    node._collect_deepagent_tools = MagicMock(return_value=[analyze_tool])
-    node._build_skill_backend_and_sources = MagicMock(return_value=(None, ["/skills/"], None))
-    node._build_interrupt_on = MagicMock(return_value=None)
-    graph_request = SimpleNamespace(
-        system_message_prompt="",
-        skill_id=1,
-        user_message="检查 K8s 配置",
-        max_tokens_budget=0,
-        soft_budget_ratio=0.8,
-    )
-
-    with (
-        patch("apps.opspilot.metis.llm.chain.node.TemplateLoader.render_template", return_value="system"),
-        patch("apps.opspilot.metis.llm.chain.node.create_planned_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.create_deep_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.is_progressive_tools_enabled", return_value=True),
-        patch(
-            "apps.opspilot.metis.llm.agent.tool_execution_planner.ToolExecutionPlanner.plan",
-            new=AsyncMock(
-                return_value=ToolExecutionPlan(
-                    goal="检查配置",
-                    steps=[ToolExecutionStep(objective="分析 Deployment", tools=["analyze_deployment_configurations"])],
-                )
-            ),
-        ),
-    ):
-        await node.build_deepagent_nodes(graph_builder)
-        wrapper = graph_builder.add_node.call_args.args[1]
-        await wrapper(
-            {"messages": [HumanMessage(content="检查配置")]},
-            {"configurable": {"graph_request": graph_request, "execution_id": "exec-compact-repair"}},
-        )
-
-    workflow_messages = node._run_pending_k8s_repair_workflow.await_args.args[0]
-    assert any(
-        getattr(message, "name", "") == "analyze_deployment_configurations" for message in workflow_messages
-    ), "修复闭环必须仍能看到被步间压缩丢掉的 analyze ToolMessage"
-
-
-@pytest.mark.asyncio
-async def test_deep_wrapper_emits_config_choice_and_repair_events_in_order():
-    """覆盖线上完整顺序：附加检查工具不能吞掉分析后的选择与修复报告。"""
-    from types import SimpleNamespace
-
-    from langchain_core.messages import AIMessage, ToolMessage
-    from langchain_core.runnables import RunnableLambda
-    from langchain_core.tools import StructuredTool
-
-    from apps.opspilot.utils.pending_question import store_k8s_analysis_details
-
-    execution_id = "exec-full-k8s-report-flow"
-    deployments = [
-        {
-            "name": f"scan-fixture-{index:03d}",
-            "namespace": "production" if index % 2 else "staging",
-            "issues": ["未设置资源限制"],
-            "config_analysis": {},
-        }
-        for index in range(60)
-    ]
-    store_k8s_analysis_details(execution_id, deployments)
-    node = _make_node(skill_capabilities=["config_analysis_report", "repair_diff_report"])
-    graph_builder = MagicMock()
-    analysis = ToolMessage(
-        name="analyze_deployment_configurations",
-        tool_call_id="analysis-full-flow",
-        content=(
-            '{"cluster_name":"Kubernetes - 2","total":60,"problematic":60,"healthy":0,'
-            '"issues_detail":[{"severity":"high","issue":"未设置资源限制",'
-            '"count":60,"workloads":["scan-fixture-001 (production)"]}]}'
-        ),
-    )
-    final_messages = [
-        analysis,
-        ToolMessage(name="check_kubernetes_statefulsets", tool_call_id="statefulsets", content="[]"),
-        ToolMessage(name="check_kubernetes_daemonsets", tool_call_id="daemonsets", content="[]"),
-        AIMessage(content="已通过结构化卡片展示详细报告。"),
-    ]
-    deep_agent = MagicMock()
-    deep_agent.ainvoke = AsyncMock(return_value={"messages": final_messages})
-    node.get_llm_client = MagicMock(return_value=object())
-    node._collect_deepagent_tools = MagicMock(
-        return_value=[
-            StructuredTool.from_function(func=lambda: "ok", name="analyze_deployment_configurations", description="analyze"),
-        ]
-    )
-    node._build_skill_backend_and_sources = MagicMock(return_value=(None, [], None))
-    node._build_interrupt_on = MagicMock(return_value=None)
-    graph_request = SimpleNamespace(system_message_prompt="", skill_id=1)
-
-    with (
-        patch("apps.opspilot.metis.llm.chain.node.TemplateLoader.render_template", return_value="system"),
-        patch("apps.opspilot.metis.llm.chain.node.create_planned_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.create_deep_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.is_progressive_tools_enabled", return_value=False),
-    ):
-        await node.build_deepagent_nodes(graph_builder)
-        wrapper = graph_builder.add_node.call_args.args[1]
-
-        async def _run_wrapper(_, config):
-            return await wrapper({"messages": []}, config)
-
-        event_names = []
-        async for event in RunnableLambda(_run_wrapper).astream_events(
-            {},
-            config={
-                "configurable": {
-                    "graph_request": graph_request,
-                    "execution_id": execution_id,
-                    "thread_id": "full-analysis",
-                }
-            },
-            version="v2",
-        ):
-            if event.get("event") == "on_custom_event":
-                event_names.append(event.get("name"))
-
-    assert event_names.count("config_analysis_report") == 1
-    assert event_names.count("user_choice_request") == 1
-    assert "user_choice_result" not in event_names
-    assert "repair_diff_report" not in event_names
-    assert event_names.index("config_analysis_report") < event_names.index("user_choice_request")
-
-
-@pytest.mark.asyncio
 async def test_pending_analysis_does_not_run_workflow_for_single_capability():
     node = _make_node(skill_capabilities=["config_analysis_report"])
 
@@ -889,9 +664,8 @@ async def test_choice_custom_events_are_visible_in_real_async_event_stream():
 
 def test_post_process_tool_results_dispatches_mapped_tool():
     """ToolMessage.name 命中 TOOL_RESULT_TO_CAPABILITY 时,自动 dispatch 对应 capability。"""
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.chain.k8s_report_tools import TOOL_RESULT_TO_CAPABILITY
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report"])
     assert TOOL_RESULT_TO_CAPABILITY.get("analyze_deployment_configurations") == "config_analysis_report"
@@ -916,7 +690,7 @@ def test_post_process_tool_results_dispatches_mapped_tool():
 
 
 def test_post_process_tool_results_does_not_emit_immediate_report_twice():
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report"])
     tool_message = ToolMessage(
@@ -937,7 +711,7 @@ def test_post_process_tool_results_does_not_emit_immediate_report_twice():
 
 def test_post_process_tool_results_skips_unmapped_tool():
     """未在 TOOL_RESULT_TO_CAPABILITY 里的 tool → 完全静默,不 dispatch。"""
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report"])
     tool_message = ToolMessage(
@@ -954,7 +728,7 @@ def test_post_process_tool_results_skips_unmapped_tool():
 
 def test_post_process_tool_results_handles_invalid_json():
     """ToolMessage.content 不是合法 JSON → 跳过该条,不抛异常。"""
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report"])
     tool_message = ToolMessage(
@@ -972,7 +746,7 @@ def test_post_process_tool_results_handles_invalid_json():
 
 def test_post_process_tool_results_skips_when_capability_not_declared():
     """tool name 命中映射,但 skill 包没声明该 capability → 仍然静默。"""
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=[])  # 空,什么都不声明
     tool_message = ToolMessage(
@@ -990,7 +764,7 @@ def test_post_process_tool_results_skips_when_capability_not_declared():
 
 def test_post_process_tool_results_iterates_only_tool_messages():
     """非 ToolMessage(AIMessage / HumanMessage / SystemMessage)直接忽略。"""
-    from langchain_core.messages import AIMessage, HumanMessage
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report"])
 
@@ -1008,7 +782,7 @@ def test_post_process_tool_results_iterates_only_tool_messages():
 def test_post_process_tool_results_coalesces_multiple_calls_into_one_card():
     """LLM 多次调 analyze_deployment_configurations(每 namespace 一次)时,
     只 emit 一张合并后的卡,而不是 N 张(用户反馈:7 个 namespace 出了 7 张卡)。"""
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(skill_capabilities=["config_analysis_report"])
     tool_messages = []
@@ -1042,7 +816,7 @@ def test_post_process_tool_results_coalesces_multiple_calls_into_one_card():
 
 def test_post_process_tool_results_waits_for_user_choice_before_repair_diff():
     """双 capability 也必须先让用户选择，分析后不得自动发修复对比。"""
-    from langchain_core.messages import ToolMessage
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     node = _make_node(
         skill_capabilities=["config_analysis_report", "repair_diff_report"],
@@ -1064,72 +838,3 @@ def test_post_process_tool_results_waits_for_user_choice_before_repair_diff():
     assert mock_dispatch.call_count == 1
     event_name, _ = mock_dispatch.call_args.args
     assert event_name == "config_analysis_report"
-
-
-@pytest.mark.asyncio
-async def test_deep_wrapper_emits_planned_execution_status_around_planning():
-    """规划阻塞 LLM 调用前后必须发 planned_execution_status，避免对话空白无反馈。"""
-    from types import SimpleNamespace
-
-    from langchain_core.messages import AIMessage, HumanMessage
-    from langchain_core.tools import StructuredTool
-
-    from apps.opspilot.metis.llm.agent.tool_execution_planner import ToolExecutionPlan, ToolExecutionStep
-
-    node = _make_node(skill_capabilities=[])
-    graph_builder = MagicMock()
-    deep_agent = MagicMock()
-    deep_agent.ainvoke = AsyncMock(return_value={"messages": [AIMessage(content="done")]})
-    node._post_process_tool_results = MagicMock()
-    node._aflush_pending_report_emits = AsyncMock()
-    node._run_pending_k8s_repair_workflow = AsyncMock(return_value=False)
-    node.get_llm_client = MagicMock(return_value=object())
-    node._collect_deepagent_tools = MagicMock(
-        return_value=[
-            StructuredTool.from_function(func=lambda: "ok", name="echo_tool", description="echo"),
-        ]
-    )
-    node._build_skill_backend_and_sources = MagicMock(return_value=(None, [], None))
-    node._build_interrupt_on = MagicMock(return_value=None)
-    graph_request = SimpleNamespace(
-        system_message_prompt="",
-        skill_id=None,
-        user_message="帮我查一下主机 CPU",
-        max_tokens_budget=0,
-        soft_budget_ratio=0.8,
-    )
-
-    emitted = []
-
-    async def _capture_event(name, payload, config=None):
-        emitted.append((name, payload))
-
-    with (
-        patch("apps.opspilot.metis.llm.chain.node.TemplateLoader.render_template", return_value="system"),
-        patch("apps.opspilot.metis.llm.chain.node.create_planned_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.create_deep_agent", return_value=deep_agent),
-        patch("apps.opspilot.metis.llm.chain.node.is_progressive_tools_enabled", return_value=True),
-        patch("apps.opspilot.metis.llm.chain.node.adispatch_custom_event", new=AsyncMock(side_effect=_capture_event)),
-        patch(
-            "apps.opspilot.metis.llm.agent.tool_execution_planner.ToolExecutionPlanner.plan",
-            new=AsyncMock(
-                return_value=ToolExecutionPlan(
-                    goal="查 CPU",
-                    steps=[ToolExecutionStep(objective="查询主机指标", tools=["echo_tool"])],
-                )
-            ),
-        ),
-    ):
-        await node.build_deepagent_nodes(graph_builder)
-        wrapper = graph_builder.add_node.call_args.args[1]
-        await wrapper(
-            {"messages": [HumanMessage(content="帮我查一下主机 CPU")]},
-            {"configurable": {"graph_request": graph_request, "execution_id": "exec-plan-status"}},
-        )
-
-    status_events = [payload for name, payload in emitted if name == "planned_execution_status"]
-    assert status_events, "规划阶段必须发出 planned_execution_status"
-    assert status_events[0]["phase"] == "planning"
-    assert any(item.get("phase") == "planned" for item in status_events)
-    planned = next(item for item in status_events if item.get("phase") == "planned")
-    assert planned.get("step_count") == 1

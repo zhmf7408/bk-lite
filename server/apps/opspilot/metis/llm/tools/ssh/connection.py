@@ -4,9 +4,8 @@ from io import StringIO
 from typing import Any, Dict, Optional
 
 import paramiko
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.ssh.utils import prepare_ssh_config, resolve_key_path, validate_host_params
 from apps.opspilot.services.tool_connection_vault import ChatVaultFailure, _locale_from_config, caller_stop_sentence, open_ssh_login
 

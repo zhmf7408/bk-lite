@@ -16,13 +16,14 @@ from django.utils.dateparse import parse_datetime
 
 from apps.base.models import UserAPISecret
 from apps.core.logger import opspilot_logger as logger
+from apps.core.logger import safe_exception_info
 from apps.core.utils.team_utils import get_current_team
 from apps.opspilot.enum import SKILL_CHANNEL_SKIP_ORG_CHECK, SkillChannelChoices
 from apps.opspilot.memory.identity import is_system_user_uuid, resolve_owner_identity, split_external_user_id
 from apps.opspilot.metis.llm.chain.entity import is_ephemeral_agui_custom_event
 from apps.opspilot.metis.llm.chain.token_utils import count_text_tokens
 from apps.opspilot.metis.llm.common.llm_client_factory import DEFAULT_CHAT_TEMPERATURE
-from apps.opspilot.models import ChatAttachment, LLMSkill, MemorySpace, SkillChannel, SkillConversation, SkillConversationMessage
+from apps.opspilot.models import ChatAttachment, LLMSkill, MemorySpace, SkillChannel, SkillConversation, SkillConversationMessage, SkillRequestLog
 from apps.opspilot.services.caller_identity import CALLER_IDENTITY_CONFIG_KEY, CallerIdentityError, capture_caller_identity
 from apps.opspilot.services.chat_attachment_service import (
     ChatAttachmentError,
@@ -1448,17 +1449,26 @@ def visible_assistant_text(content: str) -> str:
     if not (isinstance(events, list) and events and isinstance(events[0], dict) and events[0].get("type")):
         return content
     parts = []
+    failure = ""
     for event in events:
         if not isinstance(event, dict):
             continue
-        if event.get("type") != "TEXT_MESSAGE_CONTENT":
+        event_type = event.get("type")
+        if event_type == "TEXT_MESSAGE_CONTENT":
+            delta = event.get("delta") or ""
+            if delta and _looks_like_planned_execution_delta(str(delta)):
+                continue
+            if delta:
+                parts.append(str(delta))
             continue
-        delta = event.get("delta") or ""
-        if delta and _looks_like_planned_execution_delta(str(delta)):
+        if event_type not in {"RUN_ERROR", "ERROR"}:
             continue
-        if delta:
-            parts.append(str(delta))
+        raw = event.get("message") if event_type == "RUN_ERROR" else (event.get("error") or event.get("message"))
+        if isinstance(raw, str) and raw.strip():
+            failure = raw.strip()
     text = "".join(parts).strip()
+    if failure and failure not in text:
+        text = f"{text}\n{failure}".strip() if text else failure
     note = _generated_attachment_note(events)
     if note and note.split("：", 1)[-1] not in text:
         text = f"{text}\n{note}".strip() if text else note
@@ -1679,7 +1689,32 @@ def execute_skill_channel_im_sync(
         content = append_short_connection_file_links(content, execution_id, channel.id, origin=download_origin)
     if actor is not None:
         content = append_binding_notice(content, channel, actor)
+    _record_im_turn_usage(channel.skill, user_message, content, result)
     return _store_im_assistant(target, content)
+
+
+def _record_im_turn_usage(skill, user_message: str, content: str, result) -> None:
+    """渠道回复仍是正文。这一轮的三个 token 另记一条。"""
+    # 本模块顶层会导入 agui_chat，而 agui_chat 又导入 chat_service。放在函数里避开加载环。
+    from apps.opspilot.services.chat_service import turn_usage_record
+
+    recorded = turn_usage_record(result if isinstance(result, dict) else None)
+    try:
+        SkillRequestLog.objects.create(
+            skill_id=skill.id,
+            current_ip="0.0.0.0",
+            state=True,
+            request_detail={"entry": "channel_im"},
+            response_detail={**recorded, "response": content},
+            user_message=user_message,
+        )
+    except Exception as exc:
+        logger.error(
+            "event=channel_turn_usage_failed skill_id=%s failed_stage=usage error_type=%s",
+            getattr(skill, "id", None),
+            type(exc).__name__,
+            exc_info=safe_exception_info(exc),
+        )
 
 
 def _turn_material(user_message, attachment_ids, distribute_file_ids, external_user_id, request):

@@ -1,10 +1,10 @@
 import json
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+from pydantic import Field
 from redis.exceptions import RedisError
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import (
     build_redis_normalized_from_runnable,
@@ -77,7 +77,12 @@ def redis_set(
 
 
 @tool()
-def redis_get(key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
+def redis_get(
+    key: Annotated[str, Field(description="完整 key，原样读取。星号是字面量，不是通配。按模式找 key 用 redis_scan_keys。")],
+    instance_name: Optional[str] = None,
+    instance_id: Optional[str] = None,
+    config: RunnableConfig = None,
+):
     """读取指定 Redis string key 的值。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -95,7 +100,10 @@ def redis_get(key: str, instance_name: Optional[str] = None, instance_id: Option
 
 @tool()
 def redis_mget(
-    keys: list[str], instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
+    keys: Annotated[list[str], Field(description="完整 key 列表，不支持通配。按模式找 key 用 redis_scan_keys。")],
+    instance_name: Optional[str] = None,
+    instance_id: Optional[str] = None,
+    config: RunnableConfig = None,
 ):
     """批量读取多个 Redis string key 的值。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
@@ -113,9 +121,7 @@ def redis_mget(
 
 
 @tool()
-def redis_append(
-    key: str, value: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_append(key: str, value: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """向已有 Redis string 末尾追加字符串。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

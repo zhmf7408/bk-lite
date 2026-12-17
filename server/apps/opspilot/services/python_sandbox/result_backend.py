@@ -1,10 +1,10 @@
-"""将 Deep Agents 原生结果文件路由到当前任务工作区，不授予执行权限。"""
+"""将结果文件路由到当前任务工作区，不授予执行权限。"""
 
+import asyncio
 from pathlib import Path
 
-from deepagents.backends.composite import CompositeBackend
-from deepagents.backends.filesystem import FilesystemBackend
-from deepagents.backends.protocol import BackendProtocol, EditResult, GlobResult, GrepResult, LsResult, ReadResult, WriteResult
+from apps.opspilot.services.python_sandbox.protocol import EditResult, GlobResult, GrepResult, LsResult, ReadResult, WriteResult
+from apps.opspilot.services.python_sandbox.workspace_backend import LocalWorkspaceBackend
 
 from .runtime import SandboxUnavailable
 
@@ -19,14 +19,14 @@ def is_result_read(call):
     return name in RESULT_READ_TOOLS and isinstance(path, str) and path.startswith(RESULT_PATH) and ".." not in Path(path).parts
 
 
-class RunResultBackend(BackendProtocol):
+class RunResultBackend:
     """原生文件读写/检索实现，加上任务关闭与路径检查。"""
 
     def __init__(self, sandbox):
         self.sandbox = sandbox
         self.root = Path(sandbox.workspace) / "large_tool_results"
         self.root.mkdir(exist_ok=True)
-        self.backend = FilesystemBackend(root_dir=self.root, virtual_mode=True)
+        self.backend = LocalWorkspaceBackend(root_dir=self.root, virtual_mode=True)
 
     def _check(self, path):
         path = path or "/"
@@ -64,6 +64,74 @@ class RunResultBackend(BackendProtocol):
         return EditResult(error="工具结果只读")
 
 
+class RoutedBackend:
+    """按最长前缀把路径交给对应后端，并剥掉这段前缀。"""
+
+    def __init__(self, default, routes):
+        self.default = default
+        self.routes = sorted(routes.items(), key=lambda item: len(item[0]), reverse=True)
+
+    def _target(self, path):
+        text = str(path or "")
+        for prefix, backend in self.routes:
+            bare = prefix.rstrip("/")
+            if text == bare:
+                return backend, "/"
+            normalized = prefix if prefix.endswith("/") else prefix + "/"
+            if text.startswith(normalized):
+                suffix = text[len(normalized) :]
+                return backend, f"/{suffix}" if suffix else "/"
+        return self.default, text
+
+    def read(self, file_path, offset=0, limit=2000):
+        backend, path = self._target(file_path)
+        return backend.read(path, offset, limit)
+
+    def write(self, file_path, content):
+        backend, path = self._target(file_path)
+        return backend.write(path, content)
+
+    def edit(self, file_path, old_string, new_string, replace_all=False):
+        backend, path = self._target(file_path)
+        return backend.edit(path, old_string, new_string, replace_all)
+
+    def ls(self, path):
+        backend, routed = self._target(path)
+        return backend.ls(routed)
+
+    def grep(self, pattern, path=None, glob=None):
+        backend, routed = self._target(path or "/")
+        return backend.grep(pattern, routed, glob)
+
+    def glob(self, pattern, path=None):
+        backend, routed = self._target(path or "/")
+        return backend.glob(pattern, routed)
+
+    def execute(self, command, *, timeout=None):
+        return self.default.execute(command, timeout=timeout)
+
+    async def aread(self, file_path, offset=0, limit=2000):
+        return await asyncio.to_thread(self.read, file_path, offset, limit)
+
+    async def awrite(self, file_path, content):
+        return await asyncio.to_thread(self.write, file_path, content)
+
+    async def aedit(self, file_path, old_string, new_string, replace_all=False):
+        return await asyncio.to_thread(self.edit, file_path, old_string, new_string, replace_all)
+
+    async def als(self, path):
+        return await asyncio.to_thread(self.ls, path)
+
+    async def agrep(self, pattern, path=None, glob=None):
+        return await asyncio.to_thread(self.grep, pattern, path, glob)
+
+    async def aglob(self, pattern, path=None):
+        return await asyncio.to_thread(self.glob, pattern, path)
+
+    async def aexecute(self, command, *, timeout=None):
+        return await asyncio.to_thread(self.execute, command, timeout=timeout)
+
+
 def build_result_backend(sandbox, skill_backend=None):
     results = RunResultBackend(sandbox)
-    return CompositeBackend(default=skill_backend or results, routes={RESULT_PATH: results})
+    return RoutedBackend(default=skill_backend or results, routes={RESULT_PATH: results})

@@ -16,11 +16,10 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from langchain_core.messages import HumanMessage
-
 from apps.core.logger import opspilot_logger as logger
 from apps.core.models.maintainer_info import maintainer_kwargs
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage
 from apps.opspilot.metis.llm.common.llm_client_factory import LLMClientFactory, resolve_gateway_temperature
 from apps.opspilot.metis.llm.common.vendor_tls import vendor_skips_ssl_verify
 from apps.opspilot.metis.llm.middleware.terminal_user_choice import finalize_user_choice
@@ -439,6 +438,19 @@ def _answer_attach(draft: dict[str, Any], option: str, params) -> dict[str, Any]
         int(attached),
     )
     return {"reply": reply, "catalog": _catalog_payload(skill_id, package, attached)}
+
+
+def conversation_skill_package_reply(params) -> str | None:
+    """确认写入给渠道和补全接口的那句回复。没有成稿时返回 None，对话继续。"""
+    result = try_commit_conversation_skill_package(params)
+    if isinstance(result, dict):
+        text = str(result.get("reply") or "")
+    elif isinstance(result, str):
+        text = result
+    else:
+        return None
+    text = text.strip()
+    return text or None
 
 
 def try_commit_conversation_skill_package(params) -> str | dict | None:  # noqa: C901
@@ -907,7 +919,7 @@ def suggest_entry_skill_name(*, path: str, excerpt: str, repo_title: str, model_
         openai_api_base=model.openai_api_base,
         openai_api_key=model.openai_api_key,
         model=model.model_name,
-        protocol_type=model.protocol_type,
+        protocol_type="openai",
         vendor_type=vendor,
         skip_ssl_verify=vendor_skips_ssl_verify(model),
         max_output_tokens=128,
@@ -1390,7 +1402,7 @@ def _rewrite_unresolved_scripts(files: list[dict[str, str]], missing: list[str],
         openai_api_base=model.openai_api_base,
         openai_api_key=model.openai_api_key,
         model=model.model_name,
-        protocol_type=model.protocol_type,
+        protocol_type="openai",
         vendor_type=vendor,
         skip_ssl_verify=vendor_skips_ssl_verify(model),
         max_output_tokens=0,

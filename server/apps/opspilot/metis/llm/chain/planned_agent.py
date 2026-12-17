@@ -1,10 +1,4 @@
-"""分步执行由 OpsPilot 编排，仅组装需要的原生文件/技能中间件。"""
-
-from deepagents.middleware.filesystem import FilesystemMiddleware
-from deepagents.middleware.patch_tool_calls import PatchToolCallsMiddleware
-from deepagents.middleware.skills import SkillsMiddleware
-from langchain.agents import create_agent
-from langchain.agents.middleware import HumanInTheLoopMiddleware
+"""分步执行图已删除。技能对话走 Codex。"""
 
 
 def result_token_limit_for_request(request):
@@ -16,17 +10,4 @@ def result_token_limit_for_request(request):
 
 
 def create_planned_agent(*, model, tools, backend, system_prompt=None, middleware=(), skills=None, interrupt_on=None, result_token_limit=1000):
-    native = []
-    if skills:
-        native.append(SkillsMiddleware(backend=backend, sources=skills))
-    native.extend(
-        [
-            FilesystemMiddleware(backend=backend, tool_token_limit_before_evict=result_token_limit),
-            PatchToolCallsMiddleware(),
-            *middleware,
-        ]
-    )
-    if interrupt_on:
-        native.append(HumanInTheLoopMiddleware(interrupt_on=interrupt_on))
-    # ContextWindowMiddleware 已负责 OpsPilot 工作窗口与摘要；不重复安装上游摘要器。
-    return create_agent(model=model, tools=tools, system_prompt=system_prompt, middleware=native)
+    raise RuntimeError("分步执行图已删除，技能对话走 Codex。")

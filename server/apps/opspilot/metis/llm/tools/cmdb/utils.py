@@ -1,8 +1,7 @@
 from typing import Any, Dict, List, Optional
 
-from langchain_core.runnables import RunnableConfig
-
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.rpc_identity import resolve_rpc_user_info, unwrap_rpc_result, wrap_error, wrap_success
 from apps.opspilot.services.skill_channel_tool_organization import OrganizationChoiceRequired
 from apps.rpc.cmdb import CMDB

@@ -190,12 +190,12 @@ async def test_关闭真实流会回收受保护的模型结束回调(monkeypatc
     import gc
 
     from langchain_core.callbacks.manager import AsyncCallbackManagerForLLMRun
-    from langchain_core.messages import AIMessage
     from langchain_core.outputs import ChatGeneration, LLMResult
 
     from apps.opspilot.metis.llm.chain import graph as module
     from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
     from apps.opspilot.metis.llm.chain.nested_stream import nested_agent_callbacks
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage
 
     async def no_interrupt(_execution_id):
         return False
@@ -205,9 +205,7 @@ async def test_关闭真实流会回收受保护的模型结束回调(monkeypatc
 
     class Compiled:
         async def astream_events(self, *args, config, **kwargs):
-            manager = AsyncCallbackManagerForLLMRun(
-                run_id=uuid.UUID(int=1), handlers=nested_agent_callbacks(config), inheritable_handlers=[]
-            )
+            manager = AsyncCallbackManagerForLLMRun(run_id=uuid.UUID(int=1), handlers=nested_agent_callbacks(config), inheritable_handlers=[])
             for _ in range(500):
                 await manager.on_llm_end(LLMResult(generations=[[ChatGeneration(message=AIMessage(content="fixture response"))]]))
             if False:

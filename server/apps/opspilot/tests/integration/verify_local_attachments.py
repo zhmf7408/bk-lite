@@ -159,10 +159,9 @@ def verify():
         import shlex
 
         from deepagents.middleware.filesystem import FilesystemMiddleware
-        from langchain.agents import create_agent
-        from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-        from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+        from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel, create_agent
+        from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
         from apps.opspilot.metis.llm.tools.python.executor import python_execute_direct
         from apps.opspilot.metis.llm.tools.shell.shell_tools import shell_execute
 

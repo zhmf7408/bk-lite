@@ -394,7 +394,7 @@ def _dispatch_wiki_material_write(material) -> None:
     # langchain 只在对话写入成功时需要。顶层导入会让资料构建在导入本模块时带上它。
     outcome = read_chat_wiki_outcome(material)
     try:
-        from langchain_core.callbacks import dispatch_custom_event
+        from apps.opspilot.metis.llm.common.agent_hooks import dispatch_custom_event
 
         dispatch_custom_event(
             "wiki_material_write",

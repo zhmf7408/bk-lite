@@ -1,7 +1,7 @@
 import pytz
 from django.utils import timezone as django_timezone
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 
 DEFAULT_USER_TIMEZONE = "Asia/Shanghai"
 

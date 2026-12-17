@@ -8,7 +8,6 @@ import Password from '@/components/password';
 import GroupTreeSelect from '@/components/group-tree-select';
 import {useProviderApi} from '@/app/opspilot/api/provider';
 import {
-  getAnthropicApiBase,
   getDefaultProtocolType,
   getVendorOption,
   PROTOCOL_TYPE_OPTIONS,
@@ -50,7 +49,6 @@ const VendorModal: React.FC<VendorModalProps> = ({
   const [submitError, setSubmitError] = useState<string>('');
   const [testing, setTesting] = useState(false);
   const vendorType = Form.useWatch('vendor_type', form);
-  const protocolType = Form.useWatch('protocol_type', form);
   const apiKeyValue = Form.useWatch('api_key', form);
   const fetchVendorDetailRef = React.useRef(fetchVendorDetail);
   const translationRef = React.useRef(t);
@@ -139,22 +137,6 @@ const VendorModal: React.FC<VendorModalProps> = ({
     }
   }, [apiBaseTouched, form, mode, vendorType, visible]);
 
-  // 当协议类型变化时，更新默认 API 地址
-  useEffect(() => {
-    if (!visible || mode !== 'add' || apiBaseTouched || !protocolType || !supportsProtocolSelection(vendorType)) {
-      return;
-    }
-
-    if (protocolType === 'anthropic') {
-      // 根据供应商类型获取对应的 Anthropic API 地址
-      form.setFieldValue('api_base', getAnthropicApiBase(vendorType));
-    } else {
-      // OpenAI 协议使用供应商默认地址
-      const option = getVendorOption(vendorType);
-      form.setFieldValue('api_base', option?.defaultApiBase || '');
-    }
-  }, [apiBaseTouched, form, mode, protocolType, vendorType, visible]);
-
   const handleOk = async () => {
     try {
       setSubmitError('');
@@ -162,7 +144,7 @@ const VendorModal: React.FC<VendorModalProps> = ({
       const payload: VendorModalSubmitValues = {
         name: values.name,
         vendor_type: values.vendor_type,
-        protocol_type: supportsProtocolSelection(values.vendor_type) ? values.protocol_type : undefined,
+        protocol_type: 'openai',
         api_base: values.api_base,
         skip_ssl_verify: values.skip_ssl_verify,
         team: values.team,
@@ -196,15 +178,7 @@ const VendorModal: React.FC<VendorModalProps> = ({
 
       const values = await form.validateFields(fieldsToValidate);
       const currentVendorType = form.getFieldValue('vendor_type');
-      const currentProtocolType = form.getFieldValue('protocol_type') as ProtocolType;
-      
-      // 确定实际使用的协议类型
-      let effectiveProtocolType: ProtocolType = 'openai';
-      if (currentVendorType === 'anthropic') {
-        effectiveProtocolType = 'anthropic';
-      } else if (supportsProtocolSelection(currentVendorType) && currentProtocolType) {
-        effectiveProtocolType = currentProtocolType;
-      }
+      const effectiveProtocolType: ProtocolType = 'openai';
 
       setTesting(true);
       const result = await testVendorConnection({

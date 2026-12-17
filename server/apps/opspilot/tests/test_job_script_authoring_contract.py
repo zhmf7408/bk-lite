@@ -1,8 +1,12 @@
 import pytest
-from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from apps.opspilot.metis.llm.agent.tool_execution_planner import ToolExecutionPlanner
 from apps.opspilot.metis.llm.tools.job_mgmt.tools import job_mgmt_run_custom
+
+
+def convert_to_openai_tool(tool):
+    schema = tool.args_schema.model_json_schema()
+    return {"type": "function", "function": {"name": tool.name, "description": tool.description, "parameters": schema}}
 
 
 def test_custom_script_guidance_reaches_the_planner_and_the_executor():

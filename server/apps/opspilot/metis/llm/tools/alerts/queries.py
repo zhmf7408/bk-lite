@@ -1,10 +1,8 @@
 import json
 from typing import Any, Dict, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
 from apps.core.utils.time_util import format_rfc3339_utc
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.alerts.utils import call_alerts_rpc, wrap_error
 from apps.opspilot.metis.llm.tools.search_terms import SEARCH_NOTE, resolve_search_terms, user_message_from_config
 from apps.opspilot.metis.llm.tools.user_clock import parse_user_wall_time, timezone_name_from_config

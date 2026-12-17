@@ -90,39 +90,20 @@ def test_restore_usage_on_dumped_stream_chunk():
 
 def test_openai_client_does_not_force_stream_usage():
     """不强制 stream_usage：部分兼容网关会因 stream_options 直接报错。"""
-    created = {}
-
-    class _FakeChatOpenAI:
-        def __init__(self, **kwargs):
-            created.update(kwargs)
-            self.extra_body = None
-
     request = BasicLLMRequest(
         model="MiniMax-M2.5",
         openai_api_base="https://api.minimax.chat/v1",
         openai_api_key="test-key",
         temperature=0.2,
     )
-    with patch(
-        "apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI",
-        _FakeChatOpenAI,
-    ), patch(
-        "apps.opspilot.metis.llm.common.llm_client_factory.SSRFValidator.validate_llm_endpoint",
-    ):
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+    with patch("apps.opspilot.metis.llm.common.llm_client_factory.SSRFValidator.validate_llm_endpoint"):
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-    assert "stream_usage" not in created
-    assert created.get("disable_streaming") is False
+    assert llm.disable_stream is False
+    assert "stream_options" not in llm._call_kwargs([{"role": "user", "content": "hi"}])
 
 
 def test_openai_client_keeps_streaming_for_custom_base():
-    created = {}
-
-    class _FakeChatOpenAI:
-        def __init__(self, **kwargs):
-            created.update(kwargs)
-            self.extra_body = None
-
     request = BasicLLMRequest(
         model="qwen-plus",
         openai_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -130,46 +111,26 @@ def test_openai_client_keeps_streaming_for_custom_base():
         temperature=0.2,
         extra_config={"show_think": False},
     )
-    with patch(
-        "apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI",
-        _FakeChatOpenAI,
-    ), patch(
-        "apps.opspilot.metis.llm.common.llm_client_factory.SSRFValidator.validate_llm_endpoint",
-    ):
-        LLMClientFactory._create_openai_client(request, disable_stream=False)
+    with patch("apps.opspilot.metis.llm.common.llm_client_factory.SSRFValidator.validate_llm_endpoint"):
+        llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-    assert "stream_usage" not in created
-    assert created.get("disable_streaming") is False
+    assert llm.disable_stream is False
+    assert "stream_options" not in llm._call_kwargs([{"role": "user", "content": "hi"}])
 
 
 def test_openai_client_uses_curl_like_user_agent_and_drops_sdk_fingerprint():
-    created = {}
-
-    class _FakeChatOpenAI:
-        def __init__(self, **kwargs):
-            created.update(kwargs)
-            self.extra_body = None
-            ua = kwargs["default_headers"]["User-Agent"]
-            self.root_client = SimpleNamespace(_custom_headers={"User-Agent": ua})
-            self.root_async_client = SimpleNamespace(_custom_headers={"User-Agent": ua})
-
     request = BasicLLMRequest(
         model="auto",
         openai_api_base="https://route.example/v1",
         openai_api_key="test-key",
         temperature=0.2,
     )
-    with patch(
-        "apps.opspilot.metis.llm.common.llm_client_factory.ChatOpenAI",
-        _FakeChatOpenAI,
-    ), patch(
-        "apps.opspilot.metis.llm.common.llm_client_factory.SSRFValidator.validate_llm_endpoint",
-    ):
+    with patch("apps.opspilot.metis.llm.common.llm_client_factory.SSRFValidator.validate_llm_endpoint"):
         llm = LLMClientFactory._create_openai_client(request, disable_stream=False)
 
-    assert created["default_headers"]["User-Agent"].startswith("curl/")
-    assert llm.root_client._custom_headers["X-Stainless-Lang"] is omit
-    assert llm.root_async_client._custom_headers["User-Agent"].startswith("curl/")
+    headers = llm._sdk_kwargs()["default_headers"]
+    assert headers["User-Agent"].startswith("curl/")
+    assert headers["X-Stainless-Lang"] is omit
 
 
 def test_isolated_openai_client_uses_curl_like_headers():

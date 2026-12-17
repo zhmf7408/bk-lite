@@ -14,15 +14,11 @@ RUN apt-get update -y && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# Install browser-use/patchright dependencies: system libraries and fonts for headless Chromium
+# Chromium launch libraries. Reports need one CJK font and a small Latin fallback.
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends \
-        fonts-unifont \
         fonts-noto-cjk \
-        fonts-liberation \
         fonts-dejavu-core \
-        fonts-freefont-ttf \
-        fonts-noto-core \
         libnss3 \
         libxss1 \
         libasound2 \

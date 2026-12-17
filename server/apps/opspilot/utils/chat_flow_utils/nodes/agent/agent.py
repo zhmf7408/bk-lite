@@ -13,19 +13,21 @@ from django.db import transaction
 from apps.core.logger import opspilot_logger as logger
 from apps.core.logger import safe_exception_info
 from apps.core.utils.safe_template import TemplateSecurityError, safe_render
+from apps.opspilot.metis.llm.agent.codex_skill import user_facing_provider_error
 from apps.opspilot.metis.llm.common.llm_client_factory import DEFAULT_CHAT_TEMPERATURE
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
 from apps.opspilot.models import LLMModel, LLMSkill, SkillConversation, SkillConversationMessage, SkillRequestLog, WorkflowAttachmentAsset
 from apps.opspilot.services.builtin_tools import BUILTIN_ATTACHMENT_FILE_TOOL_NAME
 from apps.opspilot.services.caller_identity import CALLER_IDENTITY_CONFIG_KEY
 from apps.opspilot.services.chat_service import ChatService, chat_service
+from apps.opspilot.services.skill_channel_tool_organization import OrganizationChoiceRequired
 from apps.opspilot.services.skill_package.runtime import build_skill_package_prompt, build_skill_package_strategy, hydrate_skill_packages
 from apps.opspilot.services.wiki.active_generation_query_service import ActiveGenerationReadError
 from apps.opspilot.services.wiki.chat_material_service import WIKI_MATERIAL_ACTOR_KEY, actor_for_chat_flow_input
 from apps.opspilot.services.wiki.wiki_budget_service import WikiBudgetExceeded
 from apps.opspilot.services.workflow_attachment_service import build_signed_attachment_download_url
 from apps.opspilot.utils.agent_factory import create_agent_instance
-from apps.opspilot.utils.agui_chat import _build_sse_line
+from apps.opspilot.utils.agui_chat import _build_sse_line, retired_protocol_events, skill_package_commit_events
 from apps.opspilot.utils.auto_mode import parse_auto_command
 from apps.opspilot.utils.chat_flow_utils.engine.core.base_executor import BaseNodeExecutor
 from apps.opspilot.utils.prompt_utils import resolve_skill_params
@@ -189,11 +191,21 @@ class AgentNode(BaseNodeExecutor):
             if memory_context and "memory_context" in prompt:
                 logger.info(f"[Agent] 节点 {node_id} prompt 中使用了 memory_context")
             return rendered
-        except TemplateSecurityError as e:
-            logger.error(f"智能体节点 {node_id} prompt安全校验失败: {str(e)}")
-            raise ValueError(f"模板包含不安全内容: {e}")
-        except Exception as e:
-            logger.error(f"智能体节点 {node_id} prompt渲染失败: {str(e)}")
+        except TemplateSecurityError as exc:
+            logger.error(
+                "event=agent_prompt_rejected node_id=%s failed_stage=prompt error_type=%s",
+                node_id,
+                type(exc).__name__,
+                exc_info=safe_exception_info(exc),
+            )
+            raise ValueError("模板包含不安全内容") from exc
+        except Exception as exc:
+            logger.error(
+                "event=agent_prompt_render_failed node_id=%s failed_stage=prompt error_type=%s",
+                node_id,
+                type(exc).__name__,
+                exc_info=safe_exception_info(exc),
+            )
             return prompt
 
     def _truncate_memory_context(self, memory_context: str, max_chars: int = 8000) -> str:
@@ -419,6 +431,15 @@ class AgentNode(BaseNodeExecutor):
 
         # 获取 LLM 参数
         llm_params, skill_name, _ = self.set_llm_params(node_id, config, input_data)
+        committed_events = skill_package_commit_events(llm_params) or retired_protocol_events(llm_params)
+        if committed_events:
+            skill_id = config.get("agent")
+
+            async def generate_commit_stream():
+                for event in committed_events:
+                    yield _build_sse_line(event)
+
+            return self._persist_workbench_stream(generate_commit_stream(), node_id=node_id, skill_id=skill_id, params=llm_params)
 
         # 获取 LLM 模型并构建请求参数
         llm_model = LLMModel.objects.get(id=llm_params["llm_model"])
@@ -488,10 +509,15 @@ class AgentNode(BaseNodeExecutor):
                 )
                 logger.info(f"[AgentNode-AGUI] 流式处理完成 - 生成 {chunk_index} 个chunk")
             except Exception as e:
-                logger.error(f"[AgentNode-AGUI] stream error: {e}", exc_info=True)
+                logger.error(
+                    "event=workflow_agent_stream_failed node_id=%s failed_stage=agent_stream error_type=%s",
+                    node_id,
+                    type(e).__name__,
+                    exc_info=safe_exception_info(e),
+                )
                 error_data = {
                     "type": "ERROR",
-                    "error": f"节点执行错误: {str(e)}",
+                    "error": user_facing_provider_error(e),
                     "timestamp": int(time.time() * 1000),
                 }
                 yield _build_sse_line(error_data)
@@ -565,7 +591,16 @@ class AgentNode(BaseNodeExecutor):
         llm_params, skill_name, supports_attachment_generation = self.set_llm_params(node_id, config, input_data)
 
         # 使用同步版本的 invoke_chat,避免异步上下文冲突
-        data, _, _ = ChatService.invoke_chat(llm_params, execution_timeout_seconds=execution_timeout_seconds)
+        try:
+            data, _, _ = ChatService.invoke_chat(llm_params, execution_timeout_seconds=execution_timeout_seconds)
+        except OrganizationChoiceRequired as exc:
+            self._record_workbench_conversation(
+                node_id=node_id,
+                skill_id=config.get("agent"),
+                params=llm_params,
+                content=exc.reply,
+            )
+            return {output_key: exc.reply}
         self._record_workbench_conversation(node_id=node_id, skill_id=config.get("agent"), params=llm_params, content=data.get("message") or "")
         self._record_agent_token_usage(
             node_id=node_id,
@@ -679,15 +714,13 @@ class AgentNode(BaseNodeExecutor):
                 usage["completion_tokens"],
                 usage["total_tokens"],
             )
-        except Exception:
-            logger.exception(
-                "%s token usage log failed: entry_type=%s, bot_id=%s, execution_id=%s, node_id=%s, skill_id=%s",
-                log_source,
-                entry_type,
-                bot_id,
-                execution_id,
+        except Exception as exc:
+            logger.error(
+                "event=workflow_token_log_failed node_id=%s skill_id=%s failed_stage=token_log error_type=%s",
                 node_id,
                 skill_id,
+                type(exc).__name__,
+                exc_info=safe_exception_info(exc),
             )
 
 

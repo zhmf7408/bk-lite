@@ -2,9 +2,9 @@ import json
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from langchain_core.messages import ToolMessage
 
 from apps.opspilot.metis.llm.chain import job_report_delivery as delivery
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
 
 def attachment_payload(filename):

@@ -2,9 +2,7 @@
 
 from typing import Any, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.models import LLMSkill
 from apps.opspilot.services.wiki.chat_material_service import (
     REPLY_SWITCH_OFF,

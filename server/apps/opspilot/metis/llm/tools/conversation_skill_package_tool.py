@@ -1,10 +1,9 @@
 """对话生成技能包的成稿工具。由目录工具 conversation_skill_package 加载。"""
 
 from asgiref.sync import sync_to_async
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, StructuredTool
 from apps.opspilot.services.conversation_skill_package import (
     PREPARE_CONVERSATION_SKILL_PACKAGE_TOOL,
     _conversation_key,

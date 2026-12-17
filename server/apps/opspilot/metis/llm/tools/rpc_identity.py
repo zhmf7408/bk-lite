@@ -1,8 +1,7 @@
 from typing import Any, Dict, Optional
 
-from langchain_core.runnables import RunnableConfig
-
 from apps.opspilot.metis.llm.common.tool_failure import wrap_tool_error_payload
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.services.caller_identity import CALLER_IDENTITY_CONFIG_KEY
 from apps.opspilot.services.skill_channel_tool_organization import resolve_skill_channel_tool_caller
 

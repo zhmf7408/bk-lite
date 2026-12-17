@@ -10,12 +10,21 @@ from typing import Any, Dict, Tuple
 from asgiref.sync import ThreadSensitiveContext
 
 from apps.core.logger import opspilot_logger as logger
+from apps.core.logger import safe_exception_info, safe_log_value
 from apps.core.mixinx import EncryptMixin
 from apps.core.utils.loader import LanguageLoader
+from apps.opspilot.metis.llm.agent.codex_skill import retired_skill_message, user_facing_provider_error, uses_retired_anthropic
+from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
 from apps.opspilot.metis.llm.chain.report_renderers import strip_phantom_tool_calls
+from apps.opspilot.metis.llm.common.chat_message import ChatMessage, message_role
 from apps.opspilot.metis.llm.common.job_target_choice import OTHER_JOB_TARGET
-from apps.opspilot.metis.llm.common.llm_client_factory import DEFAULT_CHAT_TEMPERATURE, INTERNAL_SAMPLING_TEMPERATURE_KEY, resolve_gateway_temperature
-from apps.opspilot.metis.llm.common.llm_error_diagnostics import append_exception_content, exception_content, provider_llm_failure
+from apps.opspilot.metis.llm.common.llm_client_factory import (
+    DEFAULT_CHAT_TEMPERATURE,
+    INTERNAL_SAMPLING_TEMPERATURE_KEY,
+    LLMClientFactory,
+    resolve_gateway_temperature,
+)
+from apps.opspilot.metis.llm.common.llm_error_diagnostics import append_exception_content, classify_llm_error, exception_content, provider_llm_failure
 from apps.opspilot.metis.llm.common.vendor_tls import vendor_skips_ssl_verify
 from apps.opspilot.metis.llm.tools.resident_builtins import install_resident_tools
 from apps.opspilot.models import LLMModel, SkillTools, SkillTypeChoices
@@ -51,7 +60,7 @@ from apps.opspilot.services.builtin_tools import (
 )
 from apps.opspilot.services.caller_identity import CALLER_IDENTITY_CONFIG_KEY
 from apps.opspilot.services.chat_request import ChatRequest
-from apps.opspilot.services.conversation_skill_package import AUTHORING_EXTRA_KEY, AUTHORING_PROMPT_SUFFIX
+from apps.opspilot.services.conversation_skill_package import AUTHORING_EXTRA_KEY, AUTHORING_PROMPT_SUFFIX, conversation_skill_package_reply
 from apps.opspilot.services.history_service import history_service
 from apps.opspilot.services.llm_context_budget import DEFAULT_CHAT_SCENE_OUTPUT_TOKENS, working_budget_for_model
 from apps.opspilot.services.skill_channel_tool_organization import TOOL_ACTOR_KEY, OrganizationChoiceRequired, server_tool_actor_payload
@@ -224,12 +233,109 @@ def _attach_wiki_answer_budget(chat_kwargs, extra_config, wiki_budget_trace, der
     extra_config["wiki_budget"]["remaining_answer_calls"] = remaining_calls
 
 
+def _finished_without_model(message: str):
+    return (
+        {
+            "message": message,
+            "success": True,
+            "total_tokens": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "llm_call_count": 0,
+            "token_usage_calls": [],
+            "finish_reason": "stop",
+            "output_truncated": False,
+            "browser_steps": [],
+        },
+        {},
+        {},
+    )
+
+
 def _invoke_error_locale(kwargs: Dict[str, Any]) -> str:
     """本次调用的页面语言。没有 locale 时用已设置的 run locale，再默认英文。"""
     requested = kwargs.get("locale") if isinstance(kwargs, dict) else None
     if isinstance(requested, str) and requested.strip():
         return requested.strip()
     return get_run_locale() or "en"
+
+
+def _completion_messages(request: BasicLLMRequest) -> list:
+    messages: list = []
+    prompt = str(request.system_message_prompt or "")
+    if prompt:
+        messages.append(ChatMessage(prompt, role="system"))
+    for item in request.chat_history or []:
+        event = str(getattr(item, "event", "") or "")
+        text = str(getattr(item, "message", "") or "")
+        if not text:
+            continue
+        if event == "user":
+            messages.append(ChatMessage(text, role="human"))
+        elif event in {"bot", "assistant"}:
+            messages.append(ChatMessage(text, role="ai"))
+    current = str(request.user_message or "")
+    if current and not (messages and message_role(messages[-1]) == "human" and messages[-1].content == current):
+        messages.append(ChatMessage(current, role="human"))
+    elif not any(message_role(message) == "human" for message in messages):
+        messages.append(ChatMessage(current, role="human"))
+    return messages
+
+
+def _completion_text(response: Any) -> str:
+    content = getattr(response, "content", response)
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                parts.append(str(item.get("text") or ""))
+            else:
+                parts.append(str(getattr(item, "text", "") or ""))
+        content = "\n".join(part for part in parts if part)
+    text = re.sub(r"<think>.*?</think>", "", str(content or ""), flags=re.DOTALL).strip()
+    return strip_phantom_tool_calls(text) if text else ""
+
+
+def _completion_usage(response: Any) -> tuple[int, int]:
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        meta = getattr(response, "response_metadata", None) or {}
+        usage = meta.get("token_usage") if isinstance(meta, dict) else None
+    if not isinstance(usage, dict):
+        return 0, 0
+    prompt = int(usage.get("input_tokens") or usage.get("prompt_tokens") or 0)
+    completion = int(usage.get("output_tokens") or usage.get("completion_tokens") or 0)
+    return prompt, completion
+
+
+def _completion_failed(kwargs: Dict[str, Any], exc: Exception, doc_map: Dict, title_map: Dict):
+    execution_id = safe_log_value(kwargs.get("execution_id") or kwargs.get("thread_id") or "-")
+    logger.error(
+        "event=completion_once_failed execution_id=%s failed_stage=completion error_type=%s",
+        execution_id,
+        type(exc).__name__,
+        exc_info=safe_exception_info(exc),
+    )
+    loader = LanguageLoader(app="opspilot", default_lang=_invoke_error_locale(kwargs))
+    message = loader.get("error.agent_execution_failed") or f"Agent execution failed: {exception_content(exc) or type(exc).__name__}"
+    if provider_llm_failure(exc):
+        message = append_exception_content(message, exc)
+    return (
+        {
+            "message": message,
+            "success": False,
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "total_tokens": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "browser_steps": [],
+        },
+        doc_map,
+        title_map,
+    )
 
 
 def _resolve_agent_execute_timeout() -> int:
@@ -249,6 +355,36 @@ def _is_eventlet_environment() -> bool:
         return bool(eventlet.patcher.is_monkey_patched("socket"))
     except Exception:
         return False
+
+
+def _nonnegative_int(value: Any) -> int:
+    try:
+        return max(int(value or 0), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def turn_usage_record(data: dict | None) -> dict[str, Any]:
+    """一轮只留提示、补全和总 token。没有用量时三个数都是 0。"""
+    payload = data if isinstance(data, dict) else {}
+    raw = payload.get("usage") if isinstance(payload.get("usage"), dict) else payload
+    prompt = _nonnegative_int(raw.get("prompt_tokens"))
+    completion = _nonnegative_int(raw.get("completion_tokens"))
+    total = raw.get("total_tokens")
+    total_tokens = _nonnegative_int(prompt + completion if total is None else total)
+    return {
+        "usage": {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": total_tokens,
+        },
+        "llm_call_count": _nonnegative_int(payload.get("llm_call_count")),
+    }
+
+
+def public_channel_result(result: dict[str, Any]) -> dict[str, Any]:
+    """渠道对外仍只有内容和引用。用量留在调用方的记录里。"""
+    return {key: value for key, value in result.items() if key not in {"usage", "llm_call_count"}}
 
 
 def _cancel_all_tasks(loop: asyncio.AbstractEventLoop) -> None:
@@ -276,7 +412,75 @@ class ChatService:
             包含回复内容和引用知识的字典
         """
         data, _doc_map, _title_map = ChatService.invoke_chat(kwargs)
-        return {"content": data["message"], "citing_knowledge": []}
+        usage = turn_usage_record(data)
+        return {
+            "content": data["message"],
+            "citing_knowledge": [],
+            "usage": usage["usage"],
+            "llm_call_count": usage["llm_call_count"],
+        }
+
+    @staticmethod
+    def complete_once(kwargs: Dict[str, Any]) -> Tuple[Dict, Dict, Dict]:
+        """一次性 Chat Completions。意图分类走这里，不启动 Codex。"""
+        request = ChatRequest.from_kwargs(kwargs)
+        llm_model = LLMModel.objects.get(id=request.llm_model)
+        kwargs.pop("show_think", False)
+        kwargs.pop("group", 0)
+        doc_map: Dict = {}
+        title_map: Dict = {}
+        try:
+            chat_kwargs, doc_map, title_map = ChatService.format_chat_server_kwargs(kwargs, llm_model)
+        except (WikiBudgetExceeded, ActiveGenerationReadError) as exc:
+            return (
+                {
+                    "message": str(exc),
+                    "success": False,
+                    "error": str(exc),
+                    "error_type": type(exc).__name__,
+                    "error_code": exc.code,
+                    "error_details": exc.details,
+                    "total_tokens": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "browser_steps": [],
+                },
+                {},
+                {},
+            )
+        # 一次性调用只按 OpenAI 协议发起，不进入 Anthropic 客户端。
+        chat_kwargs["protocol_type"] = "openai"
+        token = set_run_locale(chat_kwargs.get("locale") or "en")
+        try:
+            llm_request = BasicLLMRequest.model_validate(chat_kwargs)
+            llm = LLMClientFactory.create_client(
+                llm_request,
+                disable_stream=True,
+                isolated=True,
+                timeout=_resolve_agent_execute_timeout(),
+            )
+            response = llm.invoke(_completion_messages(llm_request))
+            prompt_tokens, completion_tokens = _completion_usage(response)
+            return (
+                {
+                    "message": _completion_text(response),
+                    "success": True,
+                    "total_tokens": prompt_tokens + completion_tokens,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "llm_call_count": 1,
+                    "token_usage_calls": [],
+                    "finish_reason": "stop",
+                    "output_truncated": False,
+                    "browser_steps": [],
+                },
+                doc_map,
+                title_map,
+            )
+        except Exception as exc:
+            return _completion_failed(kwargs, exc, doc_map, title_map)
+        finally:
+            reset_run_locale(token)
 
     @staticmethod
     def invoke_chat(kwargs: Dict[str, Any], *, execution_timeout_seconds: int | None = None) -> Tuple[Dict, Dict, Dict]:
@@ -291,10 +495,17 @@ class ChatService:
         """
         # 将原始 kwargs 一次性解析为类型化的 ChatRequest（容忍未知键），
         # 缺失的可选键使用其默认值，缺失的必需键给出清晰错误（仍为 KeyError 子类）。
+        committed = conversation_skill_package_reply(kwargs)
+        if committed:
+            return _finished_without_model(committed)
+
         request = ChatRequest.from_kwargs(kwargs)
         wiki_kb_ids = kwargs.get("wiki_kb_ids") or []
 
         llm_model = LLMModel.objects.get(id=request.llm_model)
+        retired = retired_skill_message(llm_model)
+        if retired:
+            return _finished_without_model(retired)
         show_think = False
         skill_type = request.skill_type
         # 与历史行为一致：在转发给 format_chat_server_kwargs 之前从原始 dict 中移除这些键。
@@ -446,7 +657,11 @@ class ChatService:
 
         except concurrent.futures.TimeoutError:
             # 整轮 agent 执行超时，调用方已放弃等待
-            logger.error(f"invoke_chat agent 执行超时（>{_agent_timeout}s）: skill_type={skill_type}")
+            logger.error(
+                "event=invoke_chat_timeout skill_type=%s failed_stage=invoke error_type=TimeoutError timeout_seconds=%s",
+                skill_type,
+                _agent_timeout,
+            )
             loader = LanguageLoader(app="opspilot", default_lang=_invoke_error_locale(kwargs))
             template = loader.get("error.llm_timeout") or "Agent execution timed out (>{seconds}s). Please try again later."
             try:
@@ -458,7 +673,7 @@ class ChatService:
                     "message": message,
                     "success": False,
                     "error_type": "TimeoutError",
-                    "error": f"agent execute timeout after {_agent_timeout}s",
+                    "error": message,
                     "total_tokens": 0,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
@@ -471,18 +686,19 @@ class ChatService:
         except OrganizationChoiceRequired:
             raise
         except Exception as e:
-            # 记录详细的异常信息以便排查问题
-            logger.exception(f"invoke_chat 执行失败: skill_type={skill_type}, error={str(e)}")
-
-            loader = LanguageLoader(app="opspilot", default_lang=_invoke_error_locale(kwargs))
-            message = loader.get("error.agent_execution_failed") or f"Agent execution failed: {exception_content(e) or type(e).__name__}"
-            if provider_llm_failure(e):
-                message = append_exception_content(message, e)
+            logger.error(
+                "event=invoke_chat_failed skill_type=%s failed_stage=invoke error_type=%s classification=%s",
+                skill_type,
+                type(e).__name__,
+                classify_llm_error(e)["code"],
+                exc_info=safe_exception_info(e),
+            )
+            message = user_facing_provider_error(e)
             return (
                 {
                     "message": message,
                     "success": False,
-                    "error": str(e),
+                    "error": message,
                     "error_type": type(e).__name__,
                     "total_tokens": 0,
                     "prompt_tokens": 0,
@@ -708,7 +924,10 @@ class ChatService:
         extra_config = {"show_think": show_think, "user_timezone": str(kwargs.get("user_timezone") or "").strip()}
 
         user_message, image_data = history_service.process_user_message_and_images(kwargs["user_message"])
-        if image_data:
+        # 未声明时按支持处理。只有模型明确关掉多模态才丢掉本轮图片。
+        multimodal = getattr(llm_model, "is_multimodal", True) is not False
+        extra_config["is_multimodal"] = multimodal
+        if image_data and multimodal:
             extra_config["current_image_data"] = image_data
 
         # 处理聊天历史（当前轮图片不进 history，避免空文本+附图被当成上一轮）
@@ -1099,6 +1318,9 @@ def _prepare_pending_question_runtime(chat_kwargs: dict, kwargs: dict, conversat
 
 
 def _attach_pending_question(chat_kwargs: dict, kwargs: dict) -> None:
+    # 已停止支持的协议先把说明返回给用户。确认卡留在会话里，这一轮不执行卡上的操作。
+    if uses_retired_anthropic(chat_kwargs):
+        return
     conversation_key = resolve_conversation_key(
         conversation_key=kwargs.get("conversation_key"),
         bot_id=kwargs.get("bot_id"),

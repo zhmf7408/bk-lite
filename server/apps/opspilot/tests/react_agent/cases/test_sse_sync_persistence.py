@@ -68,12 +68,8 @@ class TestRecordExecutionResult:
     @pytest.fixture
     def mock_engine(self):
         """Create a mock ChatFlowEngine instance."""
-        with patch(
-            "apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowTaskResult"
-        ) as mock_task_result:
-            with patch(
-                "apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowTaskNodeResult"
-            ):
+        with patch("apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowTaskResult") as mock_task_result:
+            with patch("apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowTaskNodeResult"):
                 from apps.opspilot.utils.chat_flow_utils.engine.engine import ChatFlowEngine
 
                 # Create mock instance
@@ -135,13 +131,9 @@ class TestRecordConversationHistory:
     @pytest.fixture
     def mock_engine_for_history(self):
         """Create a mock ChatFlowEngine for conversation history tests."""
-        with patch(
-            "apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowConversationHistory"
-        ) as mock_history:
+        with patch("apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowConversationHistory") as mock_history:
             with patch("apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowTaskResult"):
-                with patch(
-                    "apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowTaskNodeResult"
-                ):
+                with patch("apps.opspilot.utils.chat_flow_utils.engine.execution_repository.WorkFlowTaskNodeResult"):
                     from apps.opspilot.utils.chat_flow_utils.engine.engine import ChatFlowEngine
 
                     mock_instance = MagicMock()
@@ -273,9 +265,7 @@ class TestSynchronousExecution:
             assert "execution_repository" in source, f"{method_name} should delegate persistence to ExecutionRepository"
             assert "WorkFlowTaskResult" not in source, f"{method_name} should not directly use WorkFlowTaskResult"
             assert "WorkFlowTaskNodeResult" not in source, f"{method_name} should not directly use WorkFlowTaskNodeResult"
-            assert (
-                "WorkFlowConversationHistory" not in source
-            ), f"{method_name} should not directly use WorkFlowConversationHistory"
+            assert "WorkFlowConversationHistory" not in source, f"{method_name} should not directly use WorkFlowConversationHistory"
 
     def test_no_thread_spawning_in_persistence_path(self):
         """TC-19-11: Persistence methods should not spawn any threads."""
@@ -372,13 +362,17 @@ class TestSseChatPersistence:
 
         assert mock_history_log.conversation == "actual response"
 
-    def test_log_and_update_tokens_sync_handles_exception(self):
+    def test_log_and_update_tokens_sync_handles_exception(self, caplog):
         """TC-19-16: Should handle exceptions gracefully."""
+        import logging
+
         from apps.opspilot.utils.sse_chat import _log_and_update_tokens_sync
 
+        payload = "invalid api key"
         mock_history_log = MagicMock()
-        mock_history_log.save.side_effect = Exception("DB error")
+        mock_history_log.save.side_effect = RuntimeError(payload)
         final_stats = {"content": "test"}
+        caplog.set_level(logging.DEBUG, logger="opspilot")
 
         # Should not raise
         _log_and_update_tokens_sync(
@@ -392,11 +386,28 @@ class TestSseChatPersistence:
             history_log=mock_history_log,
         )
 
+        records = [
+            record
+            for record in caplog.records
+            if record.msg == "event=sse_persistence_failed skill_name=%s skill_id=%s failed_stage=persistence error_type=%s"
+        ]
+        assert len(records) == 1
+        assert records[0].args == ("test_skill", "skill_123", "RuntimeError")
+        formatted = logging.Formatter().format(records[0])
+        assert "invalid api key" not in formatted
+
     def test_log_and_update_tokens_sync_calls_insert_skill_log(self):
         """TC-19-17: Should call insert_skill_log when current_ip provided."""
         from apps.opspilot.utils.sse_chat import _log_and_update_tokens_sync
 
-        final_stats = {"content": "test response"}
+        final_stats = {
+            "content": "test response",
+            "usage": {
+                "prompt_tokens": 11,
+                "completion_tokens": 4,
+                "total_tokens": 15,
+            },
+        }
 
         with patch("apps.opspilot.utils.sse_chat.insert_skill_log") as mock_insert:
             _log_and_update_tokens_sync(
@@ -411,6 +422,11 @@ class TestSseChatPersistence:
             )
 
         mock_insert.assert_called_once()
+        logged = mock_insert.call_args.args[2]
+        assert logged["usage"]["prompt_tokens"] == 11
+        assert logged["usage"]["completion_tokens"] == 4
+        assert logged["usage"]["total_tokens"] == 15
+        assert logged["choices"][0]["message"]["content"] == "test response"
 
 
 class TestSubsequentNodesAsync:

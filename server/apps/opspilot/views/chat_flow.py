@@ -14,17 +14,20 @@ from wechatpy.enterprise import WeChatCrypto
 
 from apps.base.models import UserAPISecret
 from apps.core.logger import opspilot_logger as logger
+from apps.core.logger import safe_exception_info
 from apps.core.utils.exempt import api_exempt
 from apps.core.utils.loader import LanguageLoader
 from apps.core.utils.team_utils import get_current_team
 from apps.opspilot.enum import WorkFlowTaskStatus
+from apps.opspilot.metis.llm.agent.codex_skill import user_facing_provider_error
 from apps.opspilot.metis.llm.common.llm_client_factory import DEFAULT_CHAT_TEMPERATURE
 from apps.opspilot.models import Bot, BotChannel, BotWebChatSession, BotWorkFlow, LLMSkill, WorkFlowTaskResult
 from apps.opspilot.serializers.request_serializers import InterruptChatFlowRequestSerializer, read_chat_choice_options
 from apps.opspilot.services.caller_identity import CALLER_IDENTITY_CONFIG_KEY, CallerIdentityError, capture_caller_identity, mark_api_secret_identity
 from apps.opspilot.services.chat_completion_service import ChatCompletionService
-from apps.opspilot.services.chat_service import ChatService
+from apps.opspilot.services.chat_service import ChatService, public_channel_result, turn_usage_record
 from apps.opspilot.services.dingtalk_chat_flow_utils import DingTalkChatFlowUtils, start_dingtalk_stream_client
+from apps.opspilot.services.skill_channel_tool_organization import OrganizationChoiceRequired
 from apps.opspilot.services.skill_execute_service import SkillExecuteService
 from apps.opspilot.services.wechat_official_chat_flow_utils import WechatOfficialChatFlowUtils
 from apps.opspilot.services.wiki.chat_material_service import WIKI_MATERIAL_ACTOR_KEY, actor_for_platform_user
@@ -396,19 +399,29 @@ def get_skill_execute_result(bot_id, channel, chat_history, kwargs, request, sen
         return {"content": loader.get("error.bot_not_found", "No bot found")}
     try:
         result = SkillExecuteService.execute_skill(bot, skill_id, user_message, chat_history, sender_id, channel)
-    except Exception:
-        logger.exception("Skill execution failed: bot_id=%s, skill_id=%s", bot_id, skill_id)
-        result = {"content": "Skill execution error"}
+    except OrganizationChoiceRequired as exc:
+        result = {"content": exc.reply}
+    except Exception as exc:
+        logger.error(
+            "event=skill_execute_failed bot_id=%s skill_id=%s failed_stage=execute error_type=%s",
+            bot_id,
+            skill_id,
+            type(exc).__name__,
+            exc_info=safe_exception_info(exc),
+        )
+        result = {"content": user_facing_provider_error(exc)}
+    usage = turn_usage_record(result if isinstance(result, dict) else None)
+    public = public_channel_result(result) if isinstance(result, dict) else {"content": str(result or "")}
     if getattr(request, "api_pass", False):
         current_ip, _ = get_client_ip(request)
         insert_skill_log(
             current_ip,
             bot.llm_skills.first().id,
-            result,
+            {**public, **usage},
             kwargs,
             user_message=user_message,
         )
-    return result
+    return public
 
 
 def _parse_chat_flow_test_flag(value: object) -> bool | None:

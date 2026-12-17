@@ -14,11 +14,10 @@
 
 from typing import List
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.chain.entity import MessageTrimConfig
 from apps.opspilot.metis.llm.chain.token_utils import get_encoding as _get_encoding
+from apps.opspilot.metis.llm.common.chat_message import BaseMessage, message_role
 
 
 def _truncate_text(text: str, max_tokens: int, encoding, suffix_template: str) -> str:
@@ -69,14 +68,8 @@ def _strip_images_from_message(msg: BaseMessage) -> BaseMessage:
         new_content = text_parts if text_parts else "[图片消息，内容已清理]"
 
     # 创建同类型新消息
-    if isinstance(msg, HumanMessage):
-        return HumanMessage(content=new_content)
-    elif isinstance(msg, AIMessage):
-        return AIMessage(
-            content=new_content,
-            tool_calls=getattr(msg, "tool_calls", None) or [],
-            additional_kwargs=getattr(msg, "additional_kwargs", {}),
-        )
+    if hasattr(msg, "model_copy"):
+        return msg.model_copy(update={"content": new_content})
     return msg
 
 
@@ -127,7 +120,7 @@ def trim_messages(
         trimmed_count = 0
         for i, msg in enumerate(result):
             # 跳过 SystemMessage
-            if isinstance(msg, SystemMessage):
+            if message_role(msg) == "system":
                 continue
 
             content = getattr(msg, "content", "")
@@ -139,16 +132,8 @@ def trim_messages(
             if len(tokens) > max_tokens:
                 new_content = _truncate_text(content, max_tokens, encoding, config.trim_tool_message_prefix)
                 # 创建同类型新消息保留其他属性
-                if isinstance(msg, ToolMessage):
+                if hasattr(msg, "model_copy"):
                     result[i] = msg.model_copy(update={"content": new_content})
-                elif isinstance(msg, AIMessage):
-                    result[i] = AIMessage(
-                        content=new_content,
-                        tool_calls=getattr(msg, "tool_calls", None) or [],
-                        additional_kwargs=getattr(msg, "additional_kwargs", {}),
-                    )
-                elif isinstance(msg, HumanMessage):
-                    result[i] = HumanMessage(content=new_content)
                 trimmed_count += 1
 
         if trimmed_count > 0:

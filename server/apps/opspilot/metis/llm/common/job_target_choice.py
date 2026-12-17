@@ -3,8 +3,7 @@
 import json
 import re
 
-from langchain_core.messages import ToolMessage
-
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 from apps.opspilot.utils.pending_question import KIND_USER_CHOICE
 
 OTHER_JOB_TARGET = "指定其他主机"

@@ -6,11 +6,11 @@ import re
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.db.models.functions import Length
 from django.utils import timezone
-from langchain_core.messages import HumanMessage, SystemMessage
 from rest_framework import serializers
 
 from apps.opspilot.enum import SkillChannelChoices
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage, SystemMessage
 from apps.opspilot.metis.llm.common.llm_client_factory import LLMClientFactory, resolve_gateway_temperature
 from apps.opspilot.metis.llm.common.vendor_tls import vendor_skips_ssl_verify
 from apps.opspilot.models import SkillConversationMessage as Message
@@ -196,7 +196,7 @@ def analyze_turns(task, turns):
         openai_api_base=model.openai_api_base,
         openai_api_key=model.openai_api_key,
         model=model.model_name,
-        protocol_type=model.protocol_type,
+        protocol_type="openai",
         vendor_type=vendor,
         skip_ssl_verify=vendor_skips_ssl_verify(model),
         max_output_tokens=4096,

@@ -193,6 +193,8 @@ export class AGUIMessageHandler {
     isThinking?: boolean,
     agentStepProgress?: AgentStepProgressData[]
   ) {
+    // 工具表在 RUN_FINISHED 后会被立刻清空。更新函数要等 React 刷新才执行，那时再读就是空表。
+    const toolCalls = this.snapshotToolCalls();
     this.updateMessages(prevMessages =>
       prevMessages.map(msgItem =>
         msgItem.id === this.botMessage.id
@@ -238,7 +240,7 @@ export class AGUIMessageHandler {
             plannedExecutionActivity: this.isStreaming && this.plannedExecutionActivity?.stepIndex === this.plannedExecutionState.currentStepIndex
               ? this.plannedExecutionActivity : undefined,
             plannedExecutionStatus: this.plannedExecutionStatus,
-            toolCalls: this.snapshotToolCalls() ?? msgItem.toolCalls,
+            toolCalls: toolCalls ?? msgItem.toolCalls,
             isStreamingTools: this.isStreaming,
             updateAt: new Date().toISOString()
           }

@@ -30,6 +30,15 @@ from .node_runner import NodeRunnerMixin
 from .sse_responder import SSEResponderMixin, parse_sse_chunk_for_accumulation
 
 
+def workflow_failure_history_text(output_data: Any, error_message: Any) -> str:
+    """节点已经把用户会看到的句子放进 last_message 时，历史就记这一句。"""
+    if isinstance(output_data, dict):
+        candidate = output_data.get("last_message")
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return f"工作流执行失败: {error_message}"
+
+
 class ChatFlowEngine(FlowGraphMixin, NodeRunnerMixin, SSEResponderMixin):
     # AGUI 协议中需要过滤的事件类型（工具调用相关和运行状态相关）
     # 用于 _extract_final_message 方法提取真实文本内容时过滤
@@ -1136,8 +1145,10 @@ class ChatFlowEngine(FlowGraphMixin, NodeRunnerMixin, SSEResponderMixin):
                     # 保持与成功时一致的简洁格式，但包含错误信息
                     final_output = {"error": error_message, "failed_node_id": failed_node_id, "failed_node_type": error_info.get("node_type")}
 
-                # 记录失败时的对话历史（bot 输出为错误信息）
-                error_output_message = f"工作流执行失败: {error_message}"
+                error_output_message = workflow_failure_history_text(
+                    getattr(failed_context, "output_data", None) if failed_context else None,
+                    error_message,
+                )
                 self._record_conversation_history(user_id, error_output_message, "bot", entry_type, node_id, session_id)
 
                 # 构造用于记录的完整错误结果（包含详细信息用于调试）

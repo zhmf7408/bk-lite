@@ -18,7 +18,7 @@ class RecordingAgentExecutor(BaseNodeExecutor):
 @pytest.mark.django_db(transaction=True)
 def test_intent_node_injects_prior_turn_history(intent_workflow, mocker):
     invoke = mocker.patch(
-        "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.invoke_chat",
+        "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.complete_once",
         return_value=({"message": "generate_script"}, {}, {}),
     )
 

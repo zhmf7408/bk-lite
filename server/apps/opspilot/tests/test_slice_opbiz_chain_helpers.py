@@ -6,21 +6,10 @@
 
 import pydantic.root_model  # noqa
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-
 from apps.opspilot.metis.llm.chain.entity import MessageTrimConfig
-from apps.opspilot.metis.llm.chain.message_trim import (
-    _message_has_images,
-    _strip_images_from_message,
-    _truncate_text,
-    trim_messages,
-)
-from apps.opspilot.metis.llm.chain.token_utils import (
-    count_message_tokens,
-    count_text_tokens,
-    get_encoding,
-)
-
+from apps.opspilot.metis.llm.chain.message_trim import _message_has_images, _strip_images_from_message, _truncate_text, trim_messages
+from apps.opspilot.metis.llm.chain.token_utils import count_message_tokens, count_text_tokens, get_encoding
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 # ---------------------------------------------------------------------------
 # token_utils

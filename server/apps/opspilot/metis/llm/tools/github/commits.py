@@ -3,11 +3,10 @@ from typing import Dict, List, Optional
 from urllib.parse import quote, urlparse
 
 import requests
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.user_clock import parse_user_wall_time, timezone_name_from_config
 
 # 安全配置

@@ -13,16 +13,12 @@ from typing import Any, Callable, Dict, Optional
 from django.utils import timezone
 
 from apps.core.logger import opspilot_logger as logger
+from apps.core.logger import safe_exception_info
 from apps.opspilot.enum import WorkFlowTaskStatus
 from apps.opspilot.models import BotWorkFlow
-from apps.opspilot.models.bot_mgmt import (
-    WorkFlowConversationHistory,
-    WorkFlowTaskNodeResult,
-    WorkFlowTaskResult,
-)
+from apps.opspilot.models.bot_mgmt import WorkFlowConversationHistory, WorkFlowTaskNodeResult, WorkFlowTaskResult
 
 from .core.models import NodeExecutionContext
-
 
 EXECUTION_RESULT_UPDATE_FIELDS = ["status", "input_data", "output_data", "last_output", "execute_type", "finished_at"]
 
@@ -52,11 +48,7 @@ class ExecutionRepository:
         if task_result:
             return task_result
 
-        task_result = (
-            WorkFlowTaskResult.objects.filter(bot_work_flow=self.instance, execution_id=self.execution_id)
-            .order_by("-id")
-            .first()
-        )
+        task_result = WorkFlowTaskResult.objects.filter(bot_work_flow=self.instance, execution_id=self.execution_id).order_by("-id").first()
         if task_result:
             return task_result
 
@@ -111,9 +103,7 @@ class ExecutionRepository:
                 defaults=defaults,
             )
         except Exception as e:
-            logger.exception(
-                f"记录节点执行明细失败: execution_id={self.execution_id}, node_id={node_id}, error={str(e)}"
-            )
+            logger.exception(f"记录节点执行明细失败: execution_id={self.execution_id}, node_id={node_id}, error={str(e)}")
 
     def record_execution_result(
         self,
@@ -141,11 +131,7 @@ class ExecutionRepository:
                 return task_result
 
             output_data = build_output_data()
-            status = (
-                WorkFlowTaskStatus.INTERRUPTED
-                if interrupted
-                else (WorkFlowTaskStatus.SUCCESS if success else WorkFlowTaskStatus.FAIL)
-            )
+            status = WorkFlowTaskStatus.INTERRUPTED if interrupted else (WorkFlowTaskStatus.SUCCESS if success else WorkFlowTaskStatus.FAIL)
             input_data_str = json.dumps(input_data, ensure_ascii=False)
 
             if isinstance(result, dict):
@@ -169,9 +155,12 @@ class ExecutionRepository:
             ).update(task_result=task_result)
             return task_result
 
-        except Exception as e:
-            logger.exception(
-                f"记录工作流执行结果失败: execution_id={self.execution_id}, success={success}, error={str(e)}"
+        except Exception as exc:
+            logger.error(
+                "event=workflow_execution_log_failed execution_id=%s failed_stage=execution_log error_type=%s",
+                self.execution_id,
+                type(exc).__name__,
+                exc_info=safe_exception_info(exc),
             )
             return task_result
 
@@ -236,7 +225,10 @@ class ExecutionRepository:
                 session_id=session_id,
                 execution_id=self.execution_id,
             )
-        except Exception as e:
-            logger.exception(
-                f"记录{role}对话历史失败: execution_id={self.execution_id}, user_id={user_id}, error={str(e)}"
+        except Exception as exc:
+            logger.error(
+                "event=workflow_history_failed execution_id=%s failed_stage=history error_type=%s",
+                self.execution_id,
+                type(exc).__name__,
+                exc_info=safe_exception_info(exc),
             )

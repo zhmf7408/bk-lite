@@ -1,6 +1,5 @@
-from langchain_core.messages import AIMessage, ToolMessage
-
 from apps.opspilot.metis.llm.chain.node import build_planned_step_end_payload, tools_invoked_in_step
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 
 
 def test_overflow_empty_messages_are_skipped_not_reused():

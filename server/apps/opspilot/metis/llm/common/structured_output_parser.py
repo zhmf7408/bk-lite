@@ -1,13 +1,25 @@
+import json
 from typing import Type, TypeVar
 
 import json_repair
-from langchain_core.output_parsers import PydanticOutputParser
 from openai import OpenAI
 from pydantic import BaseModel
 
 from apps.core.logger import opspilot_logger as logger
 
 T = TypeVar("T", bound=BaseModel)
+
+
+class PydanticOutputParser:
+    def __init__(self, pydantic_object: Type[T]) -> None:
+        self.pydantic_object = pydantic_object
+
+    def get_format_instructions(self) -> str:
+        return json.dumps(self.pydantic_object.model_json_schema(), ensure_ascii=False)
+
+    def parse(self, text: str) -> T:
+        data = json_repair.loads(text)
+        return self.pydantic_object.model_validate(data)
 
 
 class StructuredOutputParser:
@@ -49,7 +61,10 @@ class StructuredOutputParser:
             # 从 ChatOpenAI 实例获取配置参数
             # openai_api_key 是 SecretStr 类型，需要调用 get_secret_value()
             secret_key = self.llm.openai_api_key
-            api_key = secret_key.get_secret_value() if secret_key else None
+            if hasattr(secret_key, "get_secret_value"):
+                api_key = secret_key.get_secret_value()
+            else:
+                api_key = secret_key or None
             base_url = self.llm.openai_api_base
 
             if not api_key:

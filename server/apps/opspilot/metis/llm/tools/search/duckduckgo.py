@@ -1,9 +1,9 @@
 from typing import List, Optional
 
 from duckduckgo_search import DDGS
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 
 
 @tool

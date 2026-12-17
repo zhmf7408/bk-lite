@@ -1,11 +1,11 @@
 from typing import List, Optional
 
 import numpy as np
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from redis.commands.search.field import VectorField
 from redis.commands.search.query import Query
 from redis.exceptions import RedisError
+
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 
 try:
     from redis.commands.search.index_definition import IndexDefinition
@@ -33,9 +33,7 @@ def redis_get_indexes(instance_name: Optional[str] = None, instance_id: Optional
 
 
 @tool()
-def redis_get_index_info(
-    index_name: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_get_index_info(index_name: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """获取指定 Redis 搜索索引的详细信息。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

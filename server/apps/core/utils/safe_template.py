@@ -15,8 +15,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from jinja2 import BaseLoader, DebugUndefined
-from jinja2 import meta
+from jinja2 import BaseLoader, DebugUndefined, meta
 from jinja2.sandbox import SandboxedEnvironment
 
 from apps.core.logger import logger
@@ -126,14 +125,14 @@ def check_dangerous_patterns(template_str: str) -> None:
 
     description = _find_dangerous_pattern(template_lower, GLOBAL_DANGEROUS_PATTERNS)
     if description:
-        logger.warning("[SSTI] 检测到危险模式: %s, template=%s...", description, template_str[:100])
+        logger.warning("event=template_pattern_rejected failed_stage=template pattern=%s", description)
         raise TemplateSecurityError(f"模板包含禁止的模式: {description}")
 
     # 仅在真正的 Jinja2 表达式内部检查高危替代，避免将普通文本字符误判为 SSTI。
     for expression in JINJA_EXPRESSION_PATTERN.findall(template_lower):
         description = _find_dangerous_pattern(expression, EXPRESSION_DANGEROUS_PATTERNS)
         if description:
-            logger.warning("[SSTI] 检测到危险模式: %s, template=%s...", description, template_str[:100])
+            logger.warning("event=template_pattern_rejected failed_stage=template pattern=%s", description)
             raise TemplateSecurityError(f"模板包含禁止的模式: {description}")
 
 
@@ -204,9 +203,7 @@ def sanitize_template_context(value: Any, *, max_depth: int = 8) -> Any:
         return value
     if isinstance(value, Mapping):
         return {
-            str(key): sanitize_template_context(item, max_depth=max_depth - 1)
-            for key, item in value.items()
-            if isinstance(key, SAFE_PRIMITIVE_TYPES)
+            str(key): sanitize_template_context(item, max_depth=max_depth - 1) for key, item in value.items() if isinstance(key, SAFE_PRIMITIVE_TYPES)
         }
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return [sanitize_template_context(item, max_depth=max_depth - 1) for item in value]

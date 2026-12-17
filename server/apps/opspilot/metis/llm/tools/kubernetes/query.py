@@ -4,9 +4,8 @@ import json
 from datetime import datetime, timezone
 
 from kubernetes import client
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.kubernetes.instance_scope import prepare_point_instance
 from apps.opspilot.metis.llm.tools.kubernetes.utils import prepare_context
 

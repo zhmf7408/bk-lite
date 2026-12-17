@@ -15,11 +15,10 @@ from browser_use.agent.views import AgentOutput
 from browser_use.browser.views import BrowserStateSummary
 from browser_use.llm import ChatOpenAI
 from django.conf import settings
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.browser_security import (
     browser_user_data_dir,
     build_sensitive_data,

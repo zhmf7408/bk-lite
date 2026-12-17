@@ -484,6 +484,29 @@ def test_email_content_optimizer_requests_english_for_en_locale(mocker):
     assert "<p>" in result
 
 
+def test_email_content_optimizer_forces_openai_protocol_for_legacy_anthropic(mocker):
+    llm_model = mocker.Mock()
+    llm_model.openai_api_base = "https://api.anthropic.com"
+    llm_model.openai_api_key = "sk-ant"
+    llm_model.model_name = "claude-3"
+    llm_model.protocol_type = "anthropic"
+    llm_model.vendor_id = None
+    llm_model.vendor = None
+    filter_mock = mocker.patch("apps.opspilot.utils.chat_flow_utils.nodes.action.action.LLMModel.objects.filter")
+    filter_mock.return_value.select_related.return_value.first.return_value = llm_model
+
+    llm_client = mocker.Mock()
+    llm_client.invoke.return_value = mocker.Mock(content="<p>优化后的邮件正文</p>")
+    create_client = mocker.patch(
+        "apps.opspilot.utils.chat_flow_utils.nodes.action.action.LLMClientFactory.create_client",
+        return_value=llm_client,
+    )
+
+    optimize_email_content_with_llm(model_id=8, title="Daily Report", content="原始正文", node_id="notify_node")
+
+    assert create_client.call_args.args[0].protocol_type == "openai"
+
+
 def test_email_content_optimizer_omits_temperature_for_kimi(mocker):
     llm_model = mocker.Mock()
     llm_model.openai_api_base = "https://api.moonshot.cn/v1"

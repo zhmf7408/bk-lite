@@ -2,9 +2,7 @@
 
 from typing import Any, Dict, List, Literal, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.fetch.formatter import clean_whitespace, extract_main_content, html_to_markdown, html_to_text, parse_json
 from apps.opspilot.metis.llm.tools.fetch.http import _http_get_impl
 from apps.opspilot.metis.llm.tools.fetch.utils import is_valid_json_content_type, prepare_fetch_config, truncate_content

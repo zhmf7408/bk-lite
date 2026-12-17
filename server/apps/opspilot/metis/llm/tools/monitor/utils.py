@@ -2,9 +2,8 @@ import time
 from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
-from langchain_core.runnables import RunnableConfig
-
 from apps.opspilot.metis.llm.common.tool_failure import wrap_tool_error_payload
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.rpc_identity import configurable_from_config, format_caller_identity_required_error, rpc_user_info_from_caller
 from apps.opspilot.metis.llm.tools.user_clock import parse_user_wall_time
 from apps.opspilot.services.caller_identity import CALLER_IDENTITY_CONFIG_KEY

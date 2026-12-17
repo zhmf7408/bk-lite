@@ -1,8 +1,6 @@
 from typing import Any, Dict, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.monitor.utils import call_monitor_rpc, wrap_error, wrap_success
 from apps.opspilot.metis.llm.tools.search_terms import accepted_model_keyword, user_message_from_config
 

@@ -6,10 +6,9 @@ import re
 import yaml
 from kubernetes import client
 from kubernetes.client import ApiException
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.kubernetes.instance_scope import prepare_point_instance, run_scan_tool
 from apps.opspilot.metis.llm.tools.kubernetes.utils import coerce_bool, coerce_int, prepare_context
 

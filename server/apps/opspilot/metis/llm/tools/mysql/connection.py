@@ -1,9 +1,9 @@
 import json
 from typing import Any, Dict, Literal, Optional
 
-from langchain_core.runnables import RunnableConfig
 from mysql.connector import connect
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, CredentialValidationError, NormalizedCredentials, normalize_credentials
 
 MYSQL_INSTANCE_FIELDS = (

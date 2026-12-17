@@ -4,13 +4,15 @@ import logging
 
 import pytest
 from django.test import override_settings
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
 from apps.opspilot.utils.pending_question import (
     consume_pending_question,
+    deserialize_evidence,
     format_choice_text,
     resolve_conversation_key,
     save_pending_question,
+    serialize_evidence,
     splice_evidence_messages,
 )
 
@@ -30,6 +32,27 @@ def _locmem_cache():
         cache.clear()
         yield
         cache.clear()
+
+
+@pytest.mark.django_db
+def test_new_evidence_is_plain_and_old_langchain_blobs_are_discarded():
+    call = {"id": "job-call", "name": "job_mgmt_run_custom", "args": {"script_content": "echo ok"}}
+    result = ToolMessage(
+        content="待确认",
+        name="job_mgmt_run_custom",
+        tool_call_id="job-call",
+        artifact={"job_confirmation": {"id": "proposal-A"}},
+    )
+    stored = serialize_evidence([AIMessage(content="", tool_calls=[call]), result])
+
+    assert stored[0]["type"] == "ai"
+    assert "lc" not in stored[0]
+    assert stored[1]["artifact"]["job_confirmation"]["id"] == "proposal-A"
+    restored = deserialize_evidence(stored)
+    assert restored[0].tool_calls[0]["args"]["script_content"] == "echo ok"
+    assert restored[1].artifact["job_confirmation"]["id"] == "proposal-A"
+
+    assert deserialize_evidence([{"lc": 1, "id": ["langchain", "schema", "messages", "ToolMessage"]}]) == []
 
 
 @pytest.mark.django_db
@@ -160,6 +183,39 @@ def test_tool_question_uses_saved_option_once_and_preserves_free_text():
     assert typed["extra_config"]["pending_question"]["choice_id"] == "path-card"
     assert typed["user_message"] == "/tmp/metrics"
     assert not typed["extra_config"].get("selected_choice")
+
+
+@pytest.mark.parametrize(("protocol", "vendor"), [("anthropic", "openai"), ("openai", "anthropic")])
+def test_retired_protocol_leaves_the_card_for_a_later_turn(protocol, vendor):
+    from apps.opspilot.services.chat_service import _attach_pending_question
+    from apps.opspilot.utils.pending_question import peek_pending_question
+
+    save_pending_question(
+        "thread:retired",
+        {
+            "kind": "user_choice",
+            "choice_id": "card",
+            "question_text": "确认吗",
+            "options": [{"key": "yes", "label": "是"}],
+        },
+    )
+    chat = {"protocol_type": protocol, "vendor_type": vendor, "user_message": "是"}
+    _attach_pending_question(
+        chat,
+        {"thread_id": "retired", "choice_id": "card", "choice_option": "yes", "user_message": "是"},
+    )
+
+    assert chat["user_message"] == "是"
+    assert "pending_question" not in chat.get("extra_config", {})
+    assert peek_pending_question("thread:retired")["choice_id"] == "card"
+
+    opened = {"protocol_type": "openai", "vendor_type": "openai", "user_message": "是"}
+    _attach_pending_question(
+        opened,
+        {"thread_id": "retired", "choice_id": "card", "choice_option": "yes", "user_message": "是"},
+    )
+    assert opened["extra_config"]["pending_question"]["choice_id"] == "card"
+    assert peek_pending_question("thread:retired") is None
 
 
 def test_free_text_cannot_bind_a_stale_or_consumed_card():

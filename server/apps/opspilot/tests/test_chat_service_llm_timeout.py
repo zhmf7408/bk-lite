@@ -161,7 +161,9 @@ class TestChatServiceFutureTimeout:
 
         assert result["success"] is False
         assert result["error_type"] == "TimeoutError"
-        assert result["error"] == "agent execute timeout after 1s"
+        assert result["error"] == result["message"]
+        assert "1" in result["message"]
+        assert "agent execute timeout after" not in result["error"]
         assert cancelled.wait(2)
 
     def test_timeout_path_cleans_db_connections_in_worker(self, chat_service_src):
@@ -228,21 +230,14 @@ class TestLLMClientFactoryTimeout:
 
         assert mock_openai.call_args[1]["timeout"] == 240.0
 
-    @patch("apps.opspilot.metis.llm.common.llm_client_factory.anthropic.Anthropic")
-    def test_isolated_anthropic_uses_env_timeout(self, mock_anthropic, monkeypatch):
-        """
-        Anthropic isolated 客户端未显式传 request timeout 时，应回退 LLM_INVOKE_TIMEOUT。
+    def test_isolated_anthropic_is_rejected(self, monkeypatch):
+        from apps.opspilot.metis.llm.common.llm_client_factory import RetiredProtocolError
 
-        revert 后（仍固定 timeout=60.0）此测试失败。
-        """
-        mock_anthropic.return_value = MagicMock()
         monkeypatch.setenv("LLM_INVOKE_TIMEOUT", "180")
         request = BasicLLMRequest(
             protocol_type="anthropic",
             openai_api_key="sk-key",
             openai_api_base="https://api.anthropic.com",
         )
-
-        LLMClientFactory.create_isolated_client(request)
-
-        assert mock_anthropic.call_args[1]["timeout"] == 180.0
+        with pytest.raises(RetiredProtocolError):
+            LLMClientFactory.create_isolated_client(request)

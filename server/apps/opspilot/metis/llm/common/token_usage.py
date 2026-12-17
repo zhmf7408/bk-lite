@@ -161,6 +161,25 @@ class TokenUsageAccumulator:
         self.total_tokens += usage.total_tokens
         return True, True
 
+    def add_reported_call(self, prompt_tokens: int, completion_tokens: int) -> None:
+        # Codex 一轮的用量以进程结果为准。没有用量时三个数都是 0，仍然算已上报。
+        # extract_token_usage 会把全 0 当成网关空包丢掉，这里不能走那条路径。
+        prompt = max(int(prompt_tokens or 0), 0)
+        completion = max(int(completion_tokens or 0), 0)
+        total = prompt + completion
+        self.calls.append(
+            TokenUsageCall(
+                call_index=len(self.calls) + 1,
+                prompt_tokens=prompt,
+                completion_tokens=completion,
+                total_tokens=total,
+                reported=True,
+            )
+        )
+        self.prompt_tokens += prompt
+        self.completion_tokens += completion
+        self.total_tokens += total
+
     @property
     def call_count(self) -> int:
         return len(self.calls)

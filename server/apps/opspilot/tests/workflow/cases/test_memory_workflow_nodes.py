@@ -1012,6 +1012,28 @@ class TestBuildMemoryWriteClientTimeout:
         mock_create.assert_called_once()
         assert mock_create.call_args.kwargs["timeout"] == 900
 
+    def test_memory_write_client_forces_openai_protocol_for_legacy_anthropic(self):
+        from apps.opspilot.models import LLMModel
+        from apps.opspilot.models.model_provider_mgmt import ModelVendor
+        from apps.opspilot.tasks import _build_memory_write_client
+
+        vendor = ModelVendor.objects.create(
+            name="Legacy Anthropic",
+            vendor_type="anthropic",
+            api_base="https://api.anthropic.com",
+            api_key="sk-ant",
+            team=[1],
+        )
+        llm_model = LLMModel.objects.create(name="claude", model="claude-3", vendor=vendor, team=[1])
+        assert llm_model.protocol_type == "anthropic"
+
+        with patch("apps.opspilot.metis.llm.common.llm_client_factory.LLMClientFactory.create_client") as mock_create:
+            _build_memory_write_client(llm_model.id)
+
+        request = mock_create.call_args.args[0]
+        assert request.protocol_type == "openai"
+        assert request.vendor_type == "anthropic"
+
 
 @pytest.mark.django_db
 class TestProcessMemoryWriteWithLLM:
@@ -2613,7 +2635,7 @@ class TestWriteRulePromptInjectionGuard:
         system_messages = [m for m in messages if hasattr(m, "type") and m.type == "system"]
         if not system_messages:
             # langchain_core.messages.SystemMessage 用 content 属性标识
-            from langchain_core.messages import SystemMessage as LCSystemMessage
+            from apps.opspilot.metis.llm.common.chat_message import SystemMessage as LCSystemMessage
 
             system_messages = [m for m in messages if isinstance(m, LCSystemMessage)]
 
@@ -2671,7 +2693,7 @@ class TestWriteRulePromptInjectionGuard:
         messages = captured[0]
 
         # HumanMessage 包含 prompt 内容
-        from langchain_core.messages import HumanMessage as LCHumanMessage
+        from apps.opspilot.metis.llm.common.chat_message import HumanMessage as LCHumanMessage
 
         human_messages = [m for m in messages if isinstance(m, LCHumanMessage)]
         assert human_messages, "应有 HumanMessage"

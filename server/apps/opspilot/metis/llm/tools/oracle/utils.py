@@ -3,9 +3,8 @@
 import json
 
 import oracledb
-from langchain_core.runnables import RunnableConfig
-from apps.core.logger import opspilot_logger as logger
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.common.sql_guard import log_db_failure, run_blocking
 from apps.opspilot.metis.llm.tools.common.sql_guard import validate_sql_safety as _shared_validate_sql_safety
 
@@ -53,6 +52,7 @@ def execute_readonly_query(conn, query: str, params: tuple = None) -> list:
     Returns:
         list: 查询结果(字典列表)
     """
+
     def _run():
         cursor = None
         try:

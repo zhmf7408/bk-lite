@@ -654,7 +654,7 @@ class TestChatFlowCeleryTasks:
         tasks.chat_flow_test_execute_task(workflow_id=wf.id, node_id="n", input_data={"last_message": "x"}, entry_type="restful", execution_id="e1")
         assert engine.is_test is True
         assert engine.entry_type == "restful"
-        assert engine.executed == {"last_message": "x"}
+        assert engine.executed == {"last_message": "x", "unattended": True}
 
     def test_get_bot_chat_flow下线bot返回None(self):
         bot = Bot.objects.create(name="b", team=[1], usage_team=[1], online=False)

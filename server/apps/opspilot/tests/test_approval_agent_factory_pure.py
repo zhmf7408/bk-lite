@@ -1,11 +1,10 @@
-import pydantic.root_model  # noqa
-
 import asyncio
 
+import pydantic.root_model  # noqa
 import pytest
 from django.core.cache import cache
 
-from apps.opspilot.metis.llm.agent.deep_agent import DeepAgentGraph, DeepAgentRequest
+from apps.opspilot.metis.llm.agent.codex_skill import CodexSkillGraph, CodexSkillRequest, RetiredAnthropicGraph
 from apps.opspilot.models import SkillTypeChoices
 from apps.opspilot.services import approval as approval_svc
 from apps.opspilot.utils import agent_factory
@@ -54,9 +53,7 @@ class TestSubmitGetClear:
         cache.clear()
 
     def test_submit_then_get_roundtrip(self):
-        payload = approval_svc.submit_approval_decision(
-            "e1", "n1", "c1", "approve", reason="looks safe", decided_by="alice"
-        )
+        payload = approval_svc.submit_approval_decision("e1", "n1", "c1", "approve", reason="looks safe", decided_by="alice")
         # payload returned contains decision + reason + decided_by + decided_at(ms)
         assert payload["decision"] == "approve"
         assert payload["reason"] == "looks safe"
@@ -113,11 +110,7 @@ class TestWaitForApprovalInteractive:
     def test_returns_user_decision_when_present(self):
         # Pre-populate a decision so the very first poll succeeds.
         approval_svc.submit_approval_decision("ei", "ni", "ci", "approve", reason="ok", decided_by="bob")
-        res = asyncio.run(
-            approval_svc.wait_for_approval(
-                "ei", "ni", "ci", timeout_seconds=5, poll_interval=0.01, trigger_type="interactive"
-            )
-        )
+        res = asyncio.run(approval_svc.wait_for_approval("ei", "ni", "ci", timeout_seconds=5, poll_interval=0.01, trigger_type="interactive"))
         assert res["decision"] == "approve"
         assert res["reason"] == "ok"
         assert res["source"] == "user"
@@ -128,7 +121,12 @@ class TestWaitForApprovalInteractive:
     def test_timeout_fallback_skip(self):
         res = asyncio.run(
             approval_svc.wait_for_approval(
-                "et", "nt", "ct", timeout_seconds=0, poll_interval=0.01, trigger_type="interactive",
+                "et",
+                "nt",
+                "ct",
+                timeout_seconds=0,
+                poll_interval=0.01,
+                trigger_type="interactive",
                 timeout_fallback="skip",
             )
         )
@@ -138,7 +136,12 @@ class TestWaitForApprovalInteractive:
     def test_timeout_fallback_deny(self):
         res = asyncio.run(
             approval_svc.wait_for_approval(
-                "et2", "nt2", "ct2", timeout_seconds=0, poll_interval=0.01, trigger_type="interactive",
+                "et2",
+                "nt2",
+                "ct2",
+                timeout_seconds=0,
+                poll_interval=0.01,
+                trigger_type="interactive",
                 timeout_fallback="deny",
             )
         )
@@ -148,7 +151,12 @@ class TestWaitForApprovalInteractive:
     def test_timeout_fallback_allow(self):
         res = asyncio.run(
             approval_svc.wait_for_approval(
-                "et3", "nt3", "ct3", timeout_seconds=0, poll_interval=0.01, trigger_type="interactive",
+                "et3",
+                "nt3",
+                "ct3",
+                timeout_seconds=0,
+                poll_interval=0.01,
+                trigger_type="interactive",
                 timeout_fallback="allow",
             )
         )
@@ -168,11 +176,7 @@ class TestWaitForApprovalInteractive:
         t = threading.Thread(target=inject)
         t.start()
         try:
-            res = asyncio.run(
-                approval_svc.wait_for_approval(
-                    "ep", "np", "cp", timeout_seconds=5, poll_interval=0.02, trigger_type="interactive"
-                )
-            )
+            res = asyncio.run(approval_svc.wait_for_approval("ep", "np", "cp", timeout_seconds=5, poll_interval=0.02, trigger_type="interactive"))
         finally:
             t.join()
         assert res["decision"] == "reject"
@@ -188,28 +192,31 @@ class TestWaitForApprovalInteractive:
 class TestCreateAgentInstance:
     def test_basic_tool(self):
         graph, request = agent_factory.create_agent_instance(SkillTypeChoices.BASIC_TOOL, {})
-        assert isinstance(graph, DeepAgentGraph)
-        assert isinstance(request, DeepAgentRequest)
+        assert isinstance(graph, CodexSkillGraph)
+        assert isinstance(request, CodexSkillRequest)
 
     def test_plan_execute(self):
         graph, request = agent_factory.create_agent_instance(SkillTypeChoices.PLAN_EXECUTE, {})
-        assert isinstance(graph, DeepAgentGraph)
-        assert isinstance(request, DeepAgentRequest)
+        assert isinstance(graph, CodexSkillGraph)
+        assert isinstance(request, CodexSkillRequest)
 
     def test_lats(self):
         graph, request = agent_factory.create_agent_instance(SkillTypeChoices.LATS, {})
-        assert isinstance(graph, DeepAgentGraph)
-        assert isinstance(request, DeepAgentRequest)
+        assert isinstance(graph, CodexSkillGraph)
+        assert isinstance(request, CodexSkillRequest)
 
-    def test_knowledge_tool_uses_deepagent(self):
+    def test_knowledge_tool_uses_codex(self):
         graph, request = agent_factory.create_agent_instance(SkillTypeChoices.KNOWLEDGE_TOOL, {})
-        assert isinstance(graph, DeepAgentGraph)
-        assert isinstance(request, DeepAgentRequest)
+        assert isinstance(graph, CodexSkillGraph)
+        assert isinstance(request, CodexSkillRequest)
+
+    def test_anthropic_protocol_does_not_start_codex(self):
+        graph, request = agent_factory.create_agent_instance(SkillTypeChoices.BASIC_TOOL, {"protocol_type": "anthropic"})
+        assert isinstance(graph, RetiredAnthropicGraph)
+        assert isinstance(request, CodexSkillRequest)
 
     def test_kwargs_passed_into_request(self):
-        graph, request = agent_factory.create_agent_instance(
-            SkillTypeChoices.BASIC_TOOL, {"user_message": "hello", "temperature": 0.1}
-        )
+        graph, request = agent_factory.create_agent_instance(SkillTypeChoices.BASIC_TOOL, {"user_message": "hello", "temperature": 0.1})
         assert request.user_message == "hello"
         assert request.temperature == 0.1
 

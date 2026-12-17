@@ -3,10 +3,9 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage
-
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, ModelRequest, ModelResponse
+from apps.opspilot.metis.llm.common.chat_message import AIMessage
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
 
 

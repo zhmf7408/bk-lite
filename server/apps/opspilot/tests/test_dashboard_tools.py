@@ -222,11 +222,7 @@ def test_instruction_gap_is_not_applied(monkeypatch):
         assert request.temperature == 0
         assert "response_format" not in request.extra_config
         assert "主数值用新建工单数" not in prompt
-        return (
-            '{"covered": false, "missing": ['
-            '{"quote": "折线和柱状叠在一起", "expected": "服务台处理"}, '
-            '"高度用 8", "模型自己编的要求"], "ask_user": false}'
-        )
+        return '{"covered": false, "missing": [' '{"quote": "折线和柱状叠在一起", "expected": "服务台处理"}, ' '"高度用 8", "模型自己编的要求"], "ask_user": false}'
 
     monkeypatch.setattr("apps.opspilot.metis.llm.tools.ops_analysis_dashboard._run_dashboard_rpc", fake_run)
     monkeypatch.setattr("apps.opspilot.metis.llm.tools.ops_analysis_dashboard._invoke_coverage", fake_judge)
@@ -1103,9 +1099,8 @@ def test_search_plan_without_prepare_gets_an_apply_step(caplog):
 
 
 def test_search_catalog_stays_in_the_next_step_summary():
-    from langchain_core.messages import AIMessage, ToolMessage
-
     from apps.opspilot.metis.llm.chain.deepagent_assembly import DeepAgentAssemblyMixin, compact_completed_step_line
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 
     payload = {
         "success": True,
@@ -1688,9 +1683,8 @@ def test_real_tool_end_preserves_json_page_action(monkeypatch, as_tool_call):
 def test_success_hint_survives_execution_result_compaction(monkeypatch):
     from types import SimpleNamespace
 
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
     from apps.opspilot.metis.llm.middleware.tool_runtime import terminal_success_denial
     from apps.opspilot.metis.llm.tools.ops_analysis_dashboard import prepare_dashboard_proposal
 

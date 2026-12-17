@@ -1,6 +1,7 @@
 import pandas as pd
-from langchain_core.documents import Document
+
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.loader.document import Document
 
 
 class ExcelLoader:

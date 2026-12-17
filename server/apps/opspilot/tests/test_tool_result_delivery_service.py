@@ -7,21 +7,34 @@ from unittest.mock import AsyncMock
 
 import pytest
 from ag_ui.encoder import EventEncoder
-from deepagents.middleware.filesystem import FilesystemMiddleware
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_core.tools import tool
 
 from apps.opspilot.metis.llm.chain.deepagent_assembly import DeepAgentAssemblyMixin
 from apps.opspilot.metis.llm.chain.graph import encode_job_script_output
 from apps.opspilot.metis.llm.chain.planned_agent import create_planned_agent
+from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
+from apps.opspilot.metis.llm.common.tool_shell import tool
 from apps.opspilot.metis.llm.middleware.job_confirmation import JOB_TOOL, ToolCallReplayMiddleware
 from apps.opspilot.metis.llm.middleware.tool_runtime import ToolResultCompactionMiddleware, ToolVisibilityMiddleware
 from apps.opspilot.metis.llm.tools.job_mgmt.tools import job_mgmt_query
 from apps.opspilot.services.job_tool_service import _model_script_json
 from apps.opspilot.services.python_sandbox.result_backend import build_result_backend
 from apps.opspilot.services.python_sandbox.runtime import PythonSandbox
+
+
+class FilesystemMiddleware:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("分步执行图已删除，技能对话走 Codex。")
+
+
+class ChatGeneration:
+    def __init__(self, message=None, **kwargs):
+        self.message = message
+
+
+class ChatResult:
+    def __init__(self, generations=None, **kwargs):
+        self.generations = list(generations or [])
 
 
 @pytest.fixture
@@ -216,7 +229,7 @@ async def test_default_offload_boundary_and_metadata(workspace, async_call):
 
 
 def test_result_reader_is_hidden_in_summary_stage(workspace):
-    from langchain.agents.middleware import ModelRequest
+    from apps.opspilot.metis.llm.common.agent_hooks import ModelRequest
 
     visible, hidden = DeepAgentAssemblyMixin._build_planned_execution_tool_visibility(skill_sources=[], skills_only_plan=False, registered_tools=[])
     policy = ToolVisibilityMiddleware(
@@ -269,8 +282,7 @@ def test_complete_alert_file_is_aggregated_beyond_preview(workspace, mocker):
 
 
 def test_selected_python_is_available_for_result_analysis_but_hidden_in_summary(workspace):
-    from langchain.agents.middleware import ModelRequest
-
+    from apps.opspilot.metis.llm.common.agent_hooks import ModelRequest
     from apps.opspilot.metis.llm.tools.python.executor import python_execute_direct
 
     registered = [job_mgmt_query, python_execute_direct]

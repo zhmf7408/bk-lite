@@ -1,6 +1,6 @@
 """工具主动索要用户输入的私有元数据。工具正文仍作为业务结果交付。"""
 
-from langchain_core.messages import ToolMessage
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
 
 def user_input_artifact(question: str, options: list[str]) -> dict:

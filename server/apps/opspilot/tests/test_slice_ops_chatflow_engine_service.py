@@ -16,16 +16,11 @@ DB 使用真实 Postgres。
 """
 
 import pydantic.root_model  # noqa  预热
-
 import pytest
 
 from apps.opspilot.enum import WorkFlowExecuteType, WorkFlowTaskStatus
 from apps.opspilot.models import Bot, BotWorkFlow
-from apps.opspilot.models.bot_mgmt import (
-    WorkFlowConversationHistory,
-    WorkFlowTaskNodeResult,
-    WorkFlowTaskResult,
-)
+from apps.opspilot.models.bot_mgmt import WorkFlowConversationHistory, WorkFlowTaskNodeResult, WorkFlowTaskResult
 from apps.opspilot.utils.chat_flow_utils.engine.core.base_executor import BaseNodeExecutor
 from apps.opspilot.utils.chat_flow_utils.engine.core.enums import NodeStatus
 from apps.opspilot.utils.chat_flow_utils.engine.core.models import NodeExecutionContext
@@ -57,6 +52,13 @@ class _BizFailExecutor(BaseNodeExecutor):
         return {"success": False, "error": "业务校验未通过"}
 
 
+class _ProviderFailExecutor(BaseNodeExecutor):
+    """智能体失败时，用户看到的句子同时放在 last_message。"""
+
+    def execute(self, node_id, node_config, input_data):
+        return {"success": False, "error": "invalid api key", "last_message": "invalid api key"}
+
+
 class _RaiseExecutor(BaseNodeExecutor):
     """抛出异常，触发节点执行 except 分支。"""
 
@@ -70,8 +72,9 @@ def _register_test_executors():
     node_registry.register_node_class("echo_test", _EchoExecutor)
     node_registry.register_node_class("bizfail_test", _BizFailExecutor)
     node_registry.register_node_class("raise_test", _RaiseExecutor)
+    node_registry.register_node_class("provider_fail_test", _ProviderFailExecutor)
     yield
-    for t in ("echo_test", "bizfail_test", "raise_test"):
+    for t in ("echo_test", "bizfail_test", "raise_test", "provider_fail_test"):
         node_registry._node_classes.pop(t, None)
 
 
@@ -262,10 +265,22 @@ class TestExecuteFullChain:
         assert tr.last_output == "hi!!"
         assert tr.execute_type == "restful"
         # 用户输入 + bot 输出两条对话历史
-        roles = set(
-            WorkFlowConversationHistory.objects.filter(execution_id="exec-ok").values_list("conversation_role", flat=True)
-        )
+        roles = set(WorkFlowConversationHistory.objects.filter(execution_id="exec-ok").values_list("conversation_role", flat=True))
         assert roles == {"user", "bot"}
+
+    def test_智能体失败历史保留供应商原文(self, bot, caplog):
+        import logging
+
+        wf = _make_workflow(bot, nodes=[_node("bad", "provider_fail_test")])
+        engine = ChatFlowEngine(wf, start_node_id="bad", entry_type="restful", execution_id="exec-provider")
+        caplog.set_level(logging.DEBUG, logger="opspilot")
+        result = engine.execute({"last_message": "查主机", "user_id": "u1"})
+        assert result["last_message"] == "invalid api key"
+        stored = WorkFlowConversationHistory.objects.get(execution_id="exec-provider", conversation_role="bot")
+        assert stored.conversation_content == "invalid api key"
+        records = [record for record in caplog.records if record.msg == "event=node_business_failed node_id=%s node_type=%s failed_stage=node"]
+        assert len(records) == 1
+        assert "invalid api key" not in logging.Formatter().format(records[0])
 
     def test_两节点链路传递(self, bot):
         wf = _make_workflow(

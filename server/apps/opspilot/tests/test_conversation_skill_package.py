@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 from django.core.cache import cache
 from django.test import override_settings
-from langchain_core.messages import AIMessage
 
 from apps.opspilot.metis.llm.agent.tool_execution_planner import ToolExecutionPlan, enforce_prepare_conversation_skill_package
 from apps.opspilot.metis.llm.chain.deepagent_assembly import DeepAgentAssemblyMixin
+from apps.opspilot.metis.llm.common.chat_message import AIMessage
 from apps.opspilot.metis.llm.middleware.conversation_skill_package import ConversationSkillPackageMiddleware
 from apps.opspilot.models import LLMSkill, SkillPackage
 from apps.opspilot.services.conversation_skill_package import (
@@ -860,3 +860,44 @@ def test_authoring_prompt_follows_selected_catalog_tool():
 
     assert AUTHORING_PROMPT_SUFFIX in selected["system_message_prompt"]
     assert AUTHORING_PROMPT_SUFFIX not in absent["system_message_prompt"]
+
+
+def test_entry_name_and_script_rewrite_force_openai_protocol_for_legacy_anthropic(monkeypatch):
+    from apps.opspilot.services import conversation_skill_package as package
+
+    model = SimpleNamespace(
+        openai_api_base="https://api.anthropic.com",
+        openai_api_key="sk-ant",
+        model_name="claude-3",
+        protocol_type="anthropic",
+        vendor_id=1,
+        vendor=SimpleNamespace(vendor_type="anthropic", skip_ssl_verify=False),
+    )
+    captured = []
+
+    class Client:
+        def __init__(self, content):
+            self.content = content
+
+        def invoke(self, _messages):
+            return SimpleNamespace(content=self.content)
+
+    def create_client(request, **_kwargs):
+        captured.append(request)
+        if len(captured) == 1:
+            return Client("内存分析")
+        return Client("```scripts/check.py\nprint(2)\n```")
+
+    monkeypatch.setattr(package.LLMModel.objects, "select_related", lambda *args: package.LLMModel.objects)
+    monkeypatch.setattr(package.LLMModel.objects, "get", lambda **kwargs: model)
+    monkeypatch.setattr(package.LLMClientFactory, "create_client", create_client)
+
+    assert package.suggest_entry_skill_name(path="scripts/check.py", excerpt="print(1)", repo_title="demo", model_id=1) == "内存分析"
+    rewritten = package._rewrite_unresolved_scripts(
+        files=[{"path": "scripts/check.py", "content": "import helper\nprint(1)\n"}],
+        missing=["helper"],
+        skill=SimpleNamespace(llm_model_id=1),
+    )
+
+    assert [request.protocol_type for request in captured] == ["openai", "openai"]
+    assert rewritten == [{"path": "scripts/check.py", "content": "print(2)\n"}]

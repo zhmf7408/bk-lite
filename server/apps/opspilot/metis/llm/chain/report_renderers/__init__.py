@@ -22,12 +22,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-import uuid
 from collections import OrderedDict
 from threading import Lock
-from typing import Any, Callable, Dict, List, Optional
-
+from typing import Any, Callable, Dict, Optional
 
 # ---------------------------------------------------------------------------
 # Renderer registry
@@ -38,10 +35,10 @@ from typing import Any, Callable, Dict, List, Optional
 #   - Return dict  → 走 dispatch_custom_event(capability, payload)
 # ---------------------------------------------------------------------------
 ReportRenderer = Callable[[Any, Dict[str, Any]], Optional[Dict[str, Any]]]
-RENDERER_REGISTRY: Dict[str, ReportRenderer] = {}
+RENDERER_REGISTRY: dict[str, ReportRenderer] = {}
 
 
-def _merge_scope(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _merge_scope(results: list[dict[str, Any]]) -> dict[str, Any]:
     """合并任意领域的 scope；不同值转为数组，缺失维度视为未限定。"""
     scopes = [r.get("scope") if isinstance(r.get("scope"), dict) else {} for r in results]
     if not scopes:
@@ -51,7 +48,7 @@ def _merge_scope(results: List[Dict[str, Any]]) -> Dict[str, Any]:
     for scope in scopes[1:]:
         shared_keys.intersection_update(scope)
 
-    merged_scope: Dict[str, Any] = {}
+    merged_scope: dict[str, Any] = {}
     for key in scopes[0]:
         if key not in shared_keys:
             continue
@@ -69,7 +66,7 @@ def register_renderer(capability: str, renderer: ReportRenderer) -> None:
     RENDERER_REGISTRY[capability] = renderer
 
 
-def get_renderer(capability: str) -> Optional[ReportRenderer]:
+def get_renderer(capability: str) -> ReportRenderer | None:
     return RENDERER_REGISTRY.get(capability)
 
 
@@ -79,7 +76,7 @@ def get_renderer(capability: str) -> Optional[ReportRenderer]:
 # deepagent 跑完普通工具后,把 JSON 放进 ToolMessage,后处理器扫这个 tool name,
 # 命中 TOOL_RESULT_TO_CAPABILITY 就调对应 capability 的 renderer 把它转成报告。
 # ---------------------------------------------------------------------------
-TOOL_RESULT_TO_CAPABILITY: Dict[str, str] = {}
+TOOL_RESULT_TO_CAPABILITY: dict[str, str] = {}
 _DISPATCHED_REPORT_FINGERPRINTS: OrderedDict[str, str] = OrderedDict()
 _DISPATCHED_REPORT_FINGERPRINTS_LOCK = Lock()
 _DISPATCHED_REPORT_FINGERPRINTS_MAX_ENTRIES = 512
@@ -93,8 +90,8 @@ def register_tool_result_capability(tool_name: str, capability: str) -> None:
 def dispatch_tool_result_report(
     tool_name: str,
     parsed: Any,
-    config: Optional[Dict[str, Any]],
-) -> Optional[str]:
+    config: dict[str, Any] | None,
+) -> str | None:
     """在工具完成时立即派发已启用的结构化报告。
 
     该入口只依赖通用的 tool→capability 映射和 renderer registry，
@@ -121,16 +118,14 @@ def dispatch_tool_result_report(
         # HITL 选择会恢复 DeepAgent；模型可能再次调用同一分析工具。报告 ID
         # 相同且内容未变化时不应再次派发，否则前端会把已有卡片刷新一遍。
         # 内容变化仍允许更新，适用于同一执行内逐步补全报告的领域。
-        fingerprint = hashlib.sha256(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()
+        fingerprint = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         report_id = payload["report_id"]
         with _DISPATCHED_REPORT_FINGERPRINTS_LOCK:
             previous = _DISPATCHED_REPORT_FINGERPRINTS.get(report_id)
             if previous == fingerprint:
                 return capability
 
-    from langchain_core.callbacks import dispatch_custom_event
+    from apps.opspilot.metis.llm.common.agent_hooks import dispatch_custom_event
 
     dispatch_custom_event(capability, payload, config=config)
     if execution_id:
@@ -152,7 +147,7 @@ def dispatch_tool_result_report(
 # 注意:不能简单 extend all_issues,LLM 每次分析返回的 issues_detail 都有
 # "未配置存活探针""缺资源限制"等通用条目,串接后前端会出 N 行同一 issue 类型。
 # ---------------------------------------------------------------------------
-def merge_analysis_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+def merge_analysis_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     if not results:
         return {}
     valid = [r for r in results if isinstance(r, dict)]
@@ -164,7 +159,7 @@ def merge_analysis_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
     merged = dict(valid[-1])
 
     # 按 (severity, issue) 去重 issues_detail
-    issue_index: Dict[tuple, Dict[str, Any]] = {}
+    issue_index: dict[tuple, dict[str, Any]] = {}
     order: list[tuple] = []
     cluster_names: set[str] = set()
     total = 0
@@ -225,8 +220,8 @@ def merge_analysis_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 # 触发内置 renderer 的注册(import 子模块会在模块加载时 register_*)
-from . import k8s  # noqa: E402, F401
 from . import generic  # noqa: E402, F401
+from . import k8s  # noqa: E402, F401
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +263,7 @@ def strip_phantom_tool_calls(text: str) -> str:
     return text
 
 
-def find_unclosed_phantom_tool_call_start(text: str) -> Optional[int]:
+def find_unclosed_phantom_tool_call_start(text: str) -> int | None:
     """返回尚未闭合的 phantom call 起点；全部闭合时返回 None。"""
     pending_starts: list[int] = []
 
@@ -291,7 +286,9 @@ def _strip_paired_tag(text: str, open_tag: str, close_tag: str) -> str:
     对内容字符 0 要求(就算内容是 `{} () []` 也能正确处理)。
 
     LLM 实际输出有两种 phantom call 形态:
-    - <tool_call>call:foo<|tool_call|></tool_call></tool_call></tool_call></tool_call></tool_call></tool_call></tool_call></tool_call></tool_call></tool_call><tool_call></tool_call>
+    - <tool_call>call:foo<|tool_call|></tool_call></tool_call>
+      </tool_call></tool_call></tool_call></tool_call></tool_call>
+      </tool_call></tool_call></tool_call><tool_call></tool_call>
 
     两种都吃。LLM 偶尔不写 /,所以找 close 时优先 proper close,fallback 到同 tag close。
     """

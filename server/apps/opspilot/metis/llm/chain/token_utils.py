@@ -11,7 +11,8 @@ import json
 from typing import Any, Iterable
 
 import tiktoken
-from langchain_core.messages import BaseMessage
+
+from apps.opspilot.metis.llm.common.chat_message import BaseMessage
 
 
 def get_encoding(model: str = "gpt-4o"):

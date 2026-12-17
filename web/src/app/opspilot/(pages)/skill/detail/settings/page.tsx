@@ -7,6 +7,7 @@ import { useTranslation } from '@/utils/i18n';
 import { useSearchParams } from 'next/navigation';
 import CustomChatSSE from '@/app/opspilot/components/custom-chat-sse';
 import { buildChoiceReplyPayload } from '@/app/opspilot/components/custom-chat-sse/userChoiceOptions';
+import { modelHistoryText } from '@/app/opspilot/components/custom-chat-sse/historyMessageProcessor';
 import CompactEmptyState from '@/components/compact-empty-state';
 import OperateModal from '@/components/operate-modal';
 import PermissionWrapper from '@/components/permission';
@@ -380,7 +381,7 @@ const SkillSettingsForm = ({ id }: { id: string }) => {
 
       const chatHistory = chatHistoryEnabled && quantity
         ? currentMessages.slice(-quantity).map(msg => ({
-          message: msg.content,
+          message: msg.role === 'user' ? msg.content : modelHistoryText(msg.content),
           event: msg.role
         }))
         : [];

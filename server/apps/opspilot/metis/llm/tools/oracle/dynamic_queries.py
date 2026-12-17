@@ -1,25 +1,20 @@
 """Oracle动态SQL查询工具 - 安全的动态查询生成和执行"""
 
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 import oracledb
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+from pydantic import Field
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
-from apps.opspilot.metis.llm.tools.common.sql_guard import (
-    detect_select_star,
-    filter_sensitive_columns,
-    run_blocking,
-    sanitize_db_error,
-)
+from apps.opspilot.metis.llm.tools.common.sql_guard import detect_select_star, filter_sensitive_columns, run_blocking, sanitize_db_error
 from apps.opspilot.metis.llm.tools.oracle.connection import build_oracle_normalized_from_runnable, get_oracle_connection_from_item
 from apps.opspilot.metis.llm.tools.oracle.utils import execute_readonly_query, safe_json_dumps, validate_sql_safety
 
 
 @tool()
 def search_tables_by_keyword(
-    keyword: str,
+    keyword: Annotated[str, Field(description="在表名和列名里做包含匹配，比较前会转成大写。不是 SQL，也不匹配数据行。")],
     db_schema: Optional[str] = None,
     instance_name: Optional[str] = None,
     instance_id: Optional[str] = None,
@@ -80,7 +75,7 @@ def search_tables_by_keyword(
 
 @tool()
 def execute_safe_select(
-    sql: str,
+    sql: Annotated[str, Field(description="一条只读 SELECT，按原文执行。不会把自然语言改写成 SQL。合法 SQL 返回 0 行就是没有数据。")],
     instance_name: Optional[str] = None,
     instance_id: Optional[str] = None,
     config: RunnableConfig = None,
@@ -141,7 +136,7 @@ def execute_safe_select(
 
 @tool()
 def explain_query_plan(
-    sql: str,
+    sql: Annotated[str, Field(description="一条只读 SELECT，工具会在前面加 EXPLAIN。不是自然语言。")],
     instance_name: Optional[str] = None,
     instance_id: Optional[str] = None,
     config: RunnableConfig = None,

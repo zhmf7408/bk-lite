@@ -2,8 +2,8 @@ import json
 from typing import Any, Dict, Literal, Optional
 
 import jenkins
-from langchain_core.runnables import RunnableConfig
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, CredentialValidationError, NormalizedCredentials, normalize_credentials
 
 JENKINS_INSTANCE_FIELDS = (

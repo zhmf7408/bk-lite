@@ -1,8 +1,8 @@
 """opspilot-views2 切片: viewsets/model_vendor_view.ModelVendorViewSet 真实 DRF + DB 测试。
 
 - list: 真实 ORM 统计每个 vendor 的启用模型数(model_count),超管走全量;
-- test_connection action(经 __wrapped__ 绕鉴权): openai/anthropic 各路由到对应
-  ModelVendorSyncService 方法,异常被包装为 {"result": False};serializer 校验失败抛 400;
+- test_connection action(经 __wrapped__ 绕鉴权): 不论表单协议都走 OpenAI 模型列表,
+  异常被包装为 {"result": False};serializer 校验失败抛 400;
 - sync_models action: 委托 sync_vendor_models,ValueError/Exception 转 {"result": False};
 - destroy: 在组织和模型授权范围内，级联删除供应商和四类模型。
 数据库和序列化器走真实路径，供应商外部调用和授权规则查询使用替身。
@@ -86,18 +86,15 @@ class TestTestConnection:
         m.assert_called_once()
         assert m.call_args.kwargs["protocol_type"] == "openai"
 
-    def test_anthropic真供应商路由到test_anthropic(self, mocker):
-        m = mocker.patch("apps.opspilot.viewsets.model_vendor_view.ModelVendorSyncService.test_anthropic_connection")
-        resp = self._call({"api_base": "http://api.x", "api_key": "sk-1", "protocol_type": "anthropic", "vendor_type": "anthropic"})
+    @pytest.mark.parametrize("vendor_type", ["anthropic", "deepseek"])
+    def test_旧协议仍走openai模型列表(self, mocker, vendor_type):
+        fetch = mocker.patch("apps.opspilot.viewsets.model_vendor_view.ModelVendorSyncService.fetch_models_with_credentials")
+        anthropic = mocker.patch("apps.opspilot.viewsets.model_vendor_view.ModelVendorSyncService.test_anthropic_connection")
+        resp = self._call({"api_base": "http://api.x", "api_key": "sk-1", "protocol_type": "anthropic", "vendor_type": vendor_type})
         assert _body(resp)["result"] is True
-        # 真 anthropic 不传 model 参数(用默认 claude)
-        assert "model" not in m.call_args.kwargs
-
-    def test_deepseek_anthropic协议用deepseek模型(self, mocker):
-        m = mocker.patch("apps.opspilot.viewsets.model_vendor_view.ModelVendorSyncService.test_anthropic_connection")
-        resp = self._call({"api_base": "http://api.x", "api_key": "sk-1", "protocol_type": "anthropic", "vendor_type": "deepseek"})
-        assert _body(resp)["result"] is True
-        assert m.call_args.kwargs["model"] == "deepseek-chat"
+        anthropic.assert_not_called()
+        fetch.assert_called_once()
+        assert fetch.call_args.kwargs["protocol_type"] == "openai"
 
     def test_异常被包装为result_false(self, mocker):
         mocker.patch(

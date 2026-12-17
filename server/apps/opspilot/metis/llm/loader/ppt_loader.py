@@ -3,14 +3,14 @@ import os
 import tempfile
 from typing import List
 
-from langchain_core.document_loaders import BaseLoader
-from langchain_core.documents import Document
-from apps.core.logger import opspilot_logger as logger
 from pptx import Presentation
 from tqdm import tqdm
 
+from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.loader.document import Document
 
-class PPTLoader(BaseLoader):
+
+class PPTLoader:
     def __init__(self, file_path, ocr, load_mode):
         """
         初始化PPT加载器

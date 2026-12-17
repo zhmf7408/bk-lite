@@ -25,8 +25,6 @@ from ag_ui.core import (
     ToolCallStartEvent,
 )
 from ag_ui.encoder import EventEncoder
-from langchain_core.messages import AIMessage, ToolMessage
-from langgraph.constants import START
 
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.agent.stage_timing import elapsed_ms, log_stage_timing, monotonic_ms
@@ -51,6 +49,7 @@ from apps.opspilot.metis.llm.chain.nested_stream import (
     make_owned_stream_context,
 )
 from apps.opspilot.metis.llm.chain.report_renderers import find_unclosed_phantom_tool_call_start, strip_phantom_tool_calls
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 from apps.opspilot.metis.llm.common.llm_error_diagnostics import (
     append_exception_content,
     classify_llm_error,
@@ -62,6 +61,8 @@ from apps.opspilot.metis.llm.common.llm_error_diagnostics import (
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
 from apps.opspilot.services.skill_channel_tool_organization import OrganizationChoiceRequired
 from apps.opspilot.utils.execution_interrupt import InterruptWatch, is_interrupt_requested_async
+
+START = "__start__"
 
 # deepagents 引擎内置工具（规划/虚拟文件系统/子代理）。这些是 agent 的内部
 # 机制，默认不在 AG-UI/A2UI 流中展示，避免污染前端的工具调用视图。

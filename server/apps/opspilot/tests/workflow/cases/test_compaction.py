@@ -10,7 +10,6 @@ import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from apps.opspilot.metis.llm.chain.compaction import (
     COMPACTION_DONE_LOG,
@@ -23,6 +22,7 @@ from apps.opspilot.metis.llm.chain.compaction import (
     count_message_tokens,
     generate_summary,
 )
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 # ---------------------------------------------------------------------------
 # TestCountMessageTokens

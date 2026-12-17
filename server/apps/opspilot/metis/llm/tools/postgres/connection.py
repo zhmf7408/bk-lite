@@ -4,9 +4,9 @@ import json
 from typing import Any, Dict, Literal, Optional
 
 import psycopg2
-from langchain_core.runnables import RunnableConfig
 from psycopg2.extras import RealDictCursor
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, CredentialValidationError, NormalizedCredentials, normalize_credentials
 
 POSTGRES_INSTANCE_FIELDS = (

@@ -11,14 +11,13 @@
 4. 使用 isolated LLM 调用，不被 LangGraph 流捕获
 """
 
-from typing import List, Optional
+from typing import Any, List, Optional
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.chain.token_utils import count_message_tokens
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from apps.opspilot.metis.utils.template_loader import TemplateLoader
 
 COMPACTION_SKIP_LOG = "event=llm_compaction_skip packet_tokens=%s threshold=%s extra_tokens=%s reason=%s"
@@ -121,7 +120,7 @@ def _format_messages_for_summary(messages: List[BaseMessage]) -> str:
 
 async def generate_summary(
     messages_to_compress: List[BaseMessage],
-    llm: ChatOpenAI,
+    llm: Any,
     max_tokens: int = 2000,
 ) -> str:
     """
@@ -154,7 +153,7 @@ async def generate_summary(
 
 async def compact_messages(
     messages: List[BaseMessage],
-    llm: ChatOpenAI,
+    llm: Any,
     config: Optional[CompactionConfig] = None,
     model_name: str = "gpt-4o",
     extra_tokens: int = 0,
@@ -217,7 +216,7 @@ async def compact_messages(
 
 async def compact_leaving_current_user(
     messages: List[BaseMessage],
-    llm: ChatOpenAI,
+    llm: Any,
     config: Optional[CompactionConfig] = None,
     model_name: str = "gpt-4o",
     extra_tokens: int = 0,

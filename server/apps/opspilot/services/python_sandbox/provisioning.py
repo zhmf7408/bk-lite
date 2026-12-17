@@ -1,8 +1,7 @@
 """Materialize bounded skill packages directly into the run's local directory."""
 from pathlib import Path
 
-from deepagents.backends.protocol import FileUploadResponse, WriteResult
-
+from apps.opspilot.services.python_sandbox.protocol import FileUploadResponse, WriteResult
 from apps.opspilot.services.skill_package.materializer import materialize_skill_package
 
 from .runtime import SandboxUnavailable

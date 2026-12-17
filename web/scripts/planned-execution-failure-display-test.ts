@@ -47,6 +47,18 @@ assert.equal(
   true
 );
 assert.equal(isToolResultErrorContent('SyntaxError 告警共 2 条'), false);
+assert.equal(
+  isToolResultErrorContent(
+    '{"success": true, "data": [{"message": "pay-callback 支付超时，trace=drill-403"}]}'
+  ),
+  false
+);
+assert.equal(
+  isToolResultErrorContent('{"success": true, "data": [{"stream": "{\\"error\\": \\"disk\\"}"}]}'),
+  false
+);
+assert.equal(isToolResultErrorContent('{"success": false, "error": "查询失败"}'), true);
+assert.equal(isToolResultErrorContent('HTTP 403 forbidden'), true);
 
 let overflow = createPlannedExecutionState();
 overflow = applyPlannedExecutionStep(overflow, {

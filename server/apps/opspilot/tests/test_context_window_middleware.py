@@ -7,14 +7,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from langchain.agents.middleware import ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.tools import StructuredTool
 
 from apps.opspilot.metis.llm.chain.context_usage import CONTEXT_USAGE_EVENT
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest, MessageTrimConfig
 from apps.opspilot.metis.llm.chain.prepare_llm_context import CLEARED_TOOL_RESULT_PLACEHOLDER
 from apps.opspilot.metis.llm.chain.token_utils import count_llm_request_tokens, count_message_tokens
+from apps.opspilot.metis.llm.common.agent_hooks import ModelRequest, ModelResponse
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 from apps.opspilot.metis.llm.middleware.context_window import _RETRY_LOG_TEMPLATE, ContextWindowMiddleware
 
 pytestmark = pytest.mark.unit

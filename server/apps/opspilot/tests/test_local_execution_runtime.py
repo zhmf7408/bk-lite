@@ -5,12 +5,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from deepagents.middleware.filesystem import FilesystemMiddleware
-from langchain_core.messages import ToolMessage
 
+from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 from apps.opspilot.services.python_sandbox import runtime as runtime_mod
 from apps.opspilot.services.python_sandbox.result_backend import build_result_backend
 from apps.opspilot.services.python_sandbox.runtime import PythonSandbox, SandboxUnavailable, resolve_posix_shell
+
+
+class FilesystemMiddleware:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("分步执行图已删除，技能对话走 Codex。")
 
 
 @pytest.fixture

@@ -17,14 +17,9 @@ NOTE: importing this module applies the patches as an import side effect, which
 preserves the original behavior of importing ``node`` (which patched on import).
 """
 
-import langchain_openai.chat_models.base as _lc_openai_base
 import openai
-from langchain_core.messages import AIMessage, AIMessageChunk
-from langchain_openai.chat_models.base import BaseChatOpenAI as _BaseChatOpenAI
-from langchain_openai.chat_models.base import ChatOpenAI as _ChatOpenAI
-from langchain_openai.chat_models.base import _convert_delta_to_message_chunk as _original_convert_delta_to_message_chunk
-from langchain_openai.chat_models.base import _convert_dict_to_message as _original_convert_dict_to_message
-from langchain_openai.chat_models.base import _convert_message_to_dict as _original_convert_message_to_dict
+
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, AIMessageChunk
 
 try:
     from openai.types.chat.chat_completion_chunk import ChatCompletionChunk as _ChatCompletionChunk
@@ -110,7 +105,8 @@ _install_chat_completion_chunk_usage_patch()
 
 def _patched_convert_dict_to_message(_dict, *args, **kwargs):
     """Preserve reasoning_content from provider response into AIMessage.additional_kwargs."""
-    message = _original_convert_dict_to_message(_dict, *args, **kwargs)
+    raise RuntimeError("LangChain 消息补丁已删除，对话走 OpenAI SDK。")
+    message = None  # noqa: F841
     if isinstance(message, AIMessage):
         for field_name in _REASONING_FIELD_NAMES:
             if _dict.get(field_name):
@@ -119,16 +115,13 @@ def _patched_convert_dict_to_message(_dict, *args, **kwargs):
     return message
 
 
-_lc_openai_base._convert_dict_to_message = _patched_convert_dict_to_message
-
-
-# --- Patch 3: _create_chat_result - capture reasoning_content from raw response ----
-
-_original_create_chat_result = _BaseChatOpenAI._create_chat_result
+def _original_create_chat_result(*_args, **_kwargs):
+    raise RuntimeError("LangChain 消息补丁已删除，对话走 OpenAI SDK。")
 
 
 def _patched_create_chat_result(self, response, generation_info=None):
     """Intercept _create_chat_result to extract reasoning_content from the raw response object."""
+    raise RuntimeError("LangChain 消息补丁已删除，对话走 OpenAI SDK。")
     # If response is an openai BaseModel, try to get reasoning content from the raw object
     reasoning_contents = {}
     if isinstance(response, openai.BaseModel) and hasattr(response, "choices"):
@@ -190,15 +183,10 @@ def _patched_create_chat_result(self, response, generation_info=None):
     return result
 
 
-_BaseChatOpenAI._create_chat_result = _patched_create_chat_result
-
-
-# --- Patch 4: _convert_delta_to_message_chunk - preserve reasoning_content in streaming ---
-
-
 def _patched_convert_delta_to_message_chunk(_dict, default_class, *args, **kwargs):
     """Preserve reasoning_content from streaming delta chunks."""
-    chunk = _original_convert_delta_to_message_chunk(_dict, default_class, *args, **kwargs)
+    raise RuntimeError("LangChain 消息补丁已删除，对话走 OpenAI SDK。")
+    chunk = None  # noqa: F841
     if isinstance(chunk, AIMessageChunk):
         for field_name in _REASONING_FIELD_NAMES:
             if _dict.get(field_name):
@@ -207,21 +195,13 @@ def _patched_convert_delta_to_message_chunk(_dict, default_class, *args, **kwarg
     return chunk
 
 
-_lc_openai_base._convert_delta_to_message_chunk = _patched_convert_delta_to_message_chunk
-
-
-# --- Patch 2: Request serialization (inject reasoning_content back) ----------
-
-
 def _patched_convert_message_to_dict(message, *args, **kwargs):
     """Inject reasoning_content from AIMessage.additional_kwargs into the API request payload."""
-    result = _original_convert_message_to_dict(message, *args, **kwargs)
+    raise RuntimeError("LangChain 消息补丁已删除，对话走 OpenAI SDK。")
+    result = None  # noqa: F841
     if isinstance(message, AIMessage) and result.get("role") == "assistant" and "reasoning_content" in message.additional_kwargs:
         result["reasoning_content"] = message.additional_kwargs["reasoning_content"]
     return result
-
-
-_lc_openai_base._convert_message_to_dict = _patched_convert_message_to_dict
 
 
 # --- Patch 5: merge system messages to the front of the OpenAI payload --------
@@ -302,8 +282,5 @@ def _install_system_message_payload_patch(cls) -> None:
     cls._get_request_payload = _patched
 
 
-_install_system_message_payload_patch(_BaseChatOpenAI)
-if _ChatOpenAI is not _BaseChatOpenAI:
-    _install_system_message_payload_patch(_ChatOpenAI)
-
-_patched_get_request_payload = _BaseChatOpenAI._get_request_payload
+def _patched_get_request_payload(*_args, **_kwargs):
+    raise RuntimeError("LangChain 请求补丁已删除，对话走 OpenAI SDK。")

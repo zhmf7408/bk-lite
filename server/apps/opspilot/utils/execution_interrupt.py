@@ -41,9 +41,9 @@ def _check_interrupt_in_database(execution_id: str) -> bool:
     仅在缓存未命中时调用，避免频繁数据库访问。
     使用 exists() 优化查询性能。
 
-    本函数可能经 ``sync_to_async(thread_sensitive=False)`` 跑在 asyncio 默认
-    executor 线程上，必须在本线程清理连接，外层 SensitiveThread 的
-    ``close_old_connections`` 清不到这里。
+    异步路径经 ``sync_to_async(thread_sensitive=False)`` 跑在工作线程上，
+    那条线程没有外层事务，查询后必须关掉连接。
+    同步编排在请求线程里查。请求线程已经处在事务中时再关连接，后面的历史写入会失败。
     """
 
     def _query() -> bool:
@@ -64,6 +64,12 @@ def _check_interrupt_in_database(execution_id: str) -> bool:
             )
             return False
 
+    from django.db import connections
+
+    # 还没建连时不要为了看事务状态去打开连接。单测只替换了模型查询。
+    connection = connections["default"]
+    if connection.connection is not None and connection.in_atomic_block:
+        return _query()
     return run_with_db_cleanup(_query)
 
 

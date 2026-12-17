@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import json_repair
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.agent.stage_timing import elapsed_ms, log_stage_timing, monotonic_ms
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from apps.opspilot.metis.llm.common.empty_result import EMPTY_RESULT_RULE
 from apps.opspilot.metis.llm.common.job_target_choice import INVENTORY_TOOLS
 from apps.opspilot.metis.llm.common.llm_error_diagnostics import append_exception_content, provider_error_message
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
@@ -38,6 +38,7 @@ from apps.opspilot.metis.llm.common.tool_failure import (  # noqa: F401
     tool_graph_failure_plain_text,
     tool_graph_failure_user_prompt,
 )
+from apps.opspilot.metis.llm.common.tool_shell import BaseTool
 from apps.opspilot.metis.llm.tools.resident_builtins import collect_generated_attachment_filenames  # noqa: F401
 from apps.opspilot.metis.llm.tools.resident_builtins import conversation_has_generated_attachment  # noqa: F401
 from apps.opspilot.metis.llm.tools.resident_builtins import requested_attachment_file_type  # noqa: F401
@@ -160,9 +161,7 @@ _MONITOR_CATALOG_HINT = (
     "list_object_instances 每个 monitor_obj_id 只调一次，keyword 用完整主机名/IP/用户原词，"
     "禁止截断后按台循环；空列表禁止换 ID 重试；用户未声明类型时 request_user_choice 问对象类型，已声明则把空列表当该类型下无匹配；"
     "instance_ids 必须原样复制 list_object_instances 返回记录的 instance_id 字段，"
-    "禁止用 name、IP、id、cmdb_id，禁止用 CMDB 的 inst_id、inst_uuid、_id，禁止传负数；"
-    "query_metric_data 空矩阵或空值是有效结论，不是参数错误，禁止换成参数无效去解释，也禁止换 ID/IP/维度/时间窗/指标名重试；"
-    "问全部实例的趋势或未来一段时间会不会超阈值时，规划 monitor_summarize_metric_trend，"
+    "禁止用 name、IP、id、cmdb_id，禁止用 CMDB 的 inst_id、inst_uuid、_id，禁止传负数；" + EMPTY_RESULT_RULE + "问全部实例的趋势或未来一段时间会不会超阈值时，规划 monitor_summarize_metric_trend，"
     "不要抽样调用 monitor_query_metric_data；该工具 instance_ids 留空即覆盖全部已授权实例；"
     "主机使用率排行/Top N（问「最近 N 分钟哪些主机磁盘高」「使用率最高的前 M 台」）必须规划 "
     "monitor_get_host_resource_top_by_time，它自带时间窗且直接返回排行，"
@@ -2067,6 +2066,58 @@ def _plan_locale(config: dict[str, Any] | None) -> str:
     return str(locale or "en")
 
 
+def operation_prompt_hints(
+    tool_names: Sequence[str],
+    *,
+    skill_packages: Sequence[Any] = (),
+    user_message: str = "",
+    agent_system_prompt: str = "",
+    unattended: bool = False,
+) -> list[str]:
+    """规划器原来写进目录的规则。Codex 只读这些文字，不再改写计划。"""
+    names = {str(name) for name in tool_names if str(name)}
+    has_monitor = any(name.startswith("monitor_") for name in names)
+    has_cmdb = any(name.startswith("cmdb_") for name in names)
+    has_alerts = any(name.startswith("alerts_") for name in names)
+    has_k8s_lookup = bool(names & _K8S_NAMESPACE_LOOKUP_TOOLS)
+    has_pod_diagnose = _K8S_KNOWN_POD_DIAGNOSE_TOOL in names
+    has_restart_evidence = _K8S_POD_RESTART_EVIDENCE_TOOL in names
+    has_restart_time_sort = bool(names & {_K8S_RECENTLY_RESTARTED_TOOL, _K8S_HIGH_RESTART_TOOL})
+    hints: list[str] = []
+    if "job_mgmt_run_custom" in names:
+        hints.append(
+            "先定位作业目标。从可用的授权资源清单按条件列出候选，用户给出名称或地址时搜索；不要向用户索要平台主键。"
+            "在目标节点内对同一对象执行连续的操作和核验时，用同一个自定义作业脚本，并保留执行前确认。"
+            "区分执行位置与实际操作对象。核验最终状态的要求不等于缺少执行前提。能在正式作业中安全检查的条件，直接写入正式脚本。"
+            "仅当操作确实依赖尚未核实的外部管理接口或其他执行前提时，才规划同目标只读预检（job_mgmt_run_custom，prepare_followup=true）。"
+            "操作依赖外部管理接口时，操作系统、节点类型、程序路径和 PID 只提供线索，实际查询须识别被操作对象。"
+            "服务管理器已知时，预检只写一条针对该对象的原生只读查询，直接返回对象和状态，不加管道、回显或兜底命令。"
+            "管理器未知时，指定 include_process_tree=true，利用目标进程及其祖先确定要查的管理器。其他预检只收集所需信息。"
+        )
+    if has_monitor:
+        hints.append(_monitor_catalog_hint(unattended))
+    hints.extend(_mlops_monitor_link_hints(has_monitor, names))
+    if has_monitor and has_cmdb:
+        hints.append(_CMDB_MONITOR_LINK_HINT)
+    if has_monitor and has_alerts:
+        hints.append(_ALERTS_MONITOR_SPLIT_HINT)
+    if has_k8s_lookup:
+        hints.append(_K8S_NAMESPACE_LOOKUP_HINT)
+    if has_restart_evidence and is_pod_restart_reason_query(user_message, agent_system_prompt):
+        hints.append(_K8S_POD_RESTART_EVIDENCE_HINT)
+    elif has_pod_diagnose:
+        hints.append(_K8S_POD_RESTART_RCA_HINT)
+    if has_restart_time_sort:
+        hints.append(_K8S_RESTART_TIME_SORT_HINT)
+    if _DASHBOARD_SEARCH_TOOL in names and _DASHBOARD_PREPARE_TOOL in names:
+        hints.append("搭盘检索之后要套用方案。目录咨询只检索，不改画布。")
+    hints.extend(resident_catalog_hints(names))
+    declared = [name for name in declared_report_source_tools(skill_packages) if name in names]
+    if declared:
+        hints.append(_DECLARED_SOURCE_TOOL_HINT + f" 已声明: {', '.join(declared)}。")
+    return hints
+
+
 class ToolExecutionPlanner:
     """先用紧凑工具目录规划，再把精确工具集合交给执行器。"""
 
@@ -2121,37 +2172,15 @@ class ToolExecutionPlanner:
         choosing_source: bool = False,
     ) -> str:
         lines = []
-        has_monitor = False
-        has_cmdb = False
-        has_k8s_lookup = False
-        has_pod_diagnose = False
-        has_restart_evidence = False
-        has_restart_time_sort = False
-        has_alerts = False
         used = 0
         skill_block = self._skill_catalog(skill_packages)
         if skill_block:
             used += len(skill_block) + 1
         available_names = {_tool_name(tool) for tool in tools if _tool_name(tool)}
-        declared_source_tools = [name for name in declared_report_source_tools(skill_packages) if name in available_names]
         named_tools = [(name, tool) for tool in tools if (name := _tool_name(tool))]
         # 先预留所有工具名，再在剩余条目间分摊描述空间，避免靠后的工具只剩名字。
         used += sum(len(name) + 5 for name, _ in named_tools)
         for index, (name, tool) in enumerate(named_tools):
-            if name.startswith("monitor_"):
-                has_monitor = True
-            if name.startswith("cmdb_"):
-                has_cmdb = True
-            if name.startswith("alerts_"):
-                has_alerts = True
-            if name in _K8S_NAMESPACE_LOOKUP_TOOLS:
-                has_k8s_lookup = True
-            if name == _K8S_KNOWN_POD_DIAGNOSE_TOOL:
-                has_pod_diagnose = True
-            if name == _K8S_POD_RESTART_EVIDENCE_TOOL:
-                has_restart_evidence = True
-            if name in {_K8S_RECENTLY_RESTARTED_TOOL, _K8S_HIGH_RESTART_TOOL}:
-                has_restart_time_sort = True
             remaining = max(0, self._catalog_char_budget - used)
             desc_limit = min(self._catalog_description_limit, remaining // (len(named_tools) - index))
             description = _tool_description(tool)[:desc_limit]
@@ -2160,35 +2189,13 @@ class ToolExecutionPlanner:
         catalog = "\n".join(lines)
         if choosing_source:
             return "\n".join(part for part in (skill_block, catalog) if part) or "(无可用工具与技能包)"
-        hints = []
-        if "job_mgmt_run_custom" in available_names:
-            hints.append(
-                "先定位作业目标。从可用的授权资源清单按条件列出候选，用户给出名称或地址时搜索；不要向用户索要平台主键。"
-                "在目标节点内对同一对象执行连续的操作和核验时，用同一个自定义作业脚本，并保留执行前确认。"
-                "区分执行位置与实际操作对象。核验最终状态的要求不等于缺少执行前提。能在正式作业中安全检查的条件，直接写入正式脚本。"
-                "仅当操作确实依赖尚未核实的外部管理接口或其他执行前提时，才规划同目标只读预检（job_mgmt_run_custom，prepare_followup=true）。"
-                "操作依赖外部管理接口时，操作系统、节点类型、程序路径和 PID 只提供线索，实际查询须识别被操作对象。"
-                "服务管理器已知时，预检只写一条针对该对象的原生只读查询，直接返回对象和状态，不加管道、回显或兜底命令。"
-                "管理器未知时，指定 include_process_tree=true，利用目标进程及其祖先确定要查的管理器。其他预检只收集所需信息。"
-            )
-        if has_monitor:
-            hints.append(_monitor_catalog_hint(unattended))
-        hints.extend(_mlops_monitor_link_hints(has_monitor, available_names))
-        if has_monitor and has_cmdb:
-            hints.append(_CMDB_MONITOR_LINK_HINT)
-        if has_monitor and has_alerts:
-            hints.append(_ALERTS_MONITOR_SPLIT_HINT)
-        if has_k8s_lookup:
-            hints.append(_K8S_NAMESPACE_LOOKUP_HINT)
-        if has_restart_evidence and is_pod_restart_reason_query(user_message, agent_system_prompt):
-            hints.append(_K8S_POD_RESTART_EVIDENCE_HINT)
-        elif has_pod_diagnose:
-            hints.append(_K8S_POD_RESTART_RCA_HINT)
-        if has_restart_time_sort:
-            hints.append(_K8S_RESTART_TIME_SORT_HINT)
-        hints.extend(resident_catalog_hints(available_names))
-        if declared_source_tools:
-            hints.append(_DECLARED_SOURCE_TOOL_HINT + f" 已声明: {', '.join(declared_source_tools)}。")
+        hints = operation_prompt_hints(
+            available_names,
+            skill_packages=skill_packages,
+            user_message=user_message,
+            agent_system_prompt=agent_system_prompt,
+            unattended=unattended,
+        )
         parts: list[str] = []
         if hints:
             parts.append("\n".join(hints))

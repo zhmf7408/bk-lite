@@ -5,12 +5,6 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
-from langchain_core.outputs import ChatGenerationChunk, LLMResult
-from langchain_core.outputs.chat_generation import ChatGeneration
-from langchain_core.runnables.config import merge_configs, var_child_runnable_config
-from langchain_core.tracers._streaming import _StreamingCallbackHandler
-from langchain_core.tracers.event_stream import _AstreamEventsCallbackHandler
 
 from apps.opspilot.metis.llm.chain.nested_stream import (
     NODE_FINISHED_EVENT,
@@ -27,9 +21,42 @@ from apps.opspilot.metis.llm.chain.nested_stream import (
     publish_node_finished,
     publish_owned_custom_event,
     remember_planned_tool_steps,
+    var_child_runnable_config,
 )
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from apps.opspilot.metis.llm.common.tool_failure import POLICY_RESULT_MARKER
 from apps.opspilot.metis.llm.middleware.tool_runtime import ToolVisibilityMiddleware, repeated_successful_tool_denial
+
+
+class ChatGenerationChunk:
+    def __init__(self, message=None, **kwargs):
+        self.message = message
+
+
+class LLMResult:
+    def __init__(self, generations=None, **kwargs):
+        self.generations = generations
+
+
+class ChatGeneration:
+    def __init__(self, message=None, **kwargs):
+        self.message = message
+
+
+def merge_configs(*configs):
+    merged = {}
+    for item in configs:
+        if isinstance(item, dict):
+            merged.update(item)
+    return merged
+
+
+class _StreamingCallbackHandler:
+    pass
+
+
+class _AstreamEventsCallbackHandler:
+    pass
 
 
 def _config_with_queue(queue, parent=None):

@@ -1,9 +1,9 @@
 from typing import List
-from langchain_core.documents import Document
-from langchain_core.document_loaders import BaseLoader
+
+from apps.opspilot.metis.llm.loader.document import Document
 
 
-class RawLoader(BaseLoader):
+class RawLoader:
     def __init__(self, content: str):
         self.content = content
 

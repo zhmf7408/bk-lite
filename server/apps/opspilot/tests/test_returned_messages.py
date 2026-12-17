@@ -40,8 +40,7 @@ def test_embedded_sentence_inside_tool_result():
 
 
 def test_tool_result_middleware_translates_message():
-    from langchain_core.messages import ToolMessage
-
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
     from apps.opspilot.metis.llm.middleware.tool_result_locale import _localize_result
 
     message = ToolMessage(content="replicas 必须是整数", tool_call_id="1", name="scale")

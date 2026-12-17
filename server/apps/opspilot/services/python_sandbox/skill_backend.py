@@ -7,9 +7,10 @@ import importlib.util
 import re
 import shlex
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from deepagents.backends.protocol import (
+from apps.opspilot.services.ppt_master_runtime import is_ppt_master_package, ppt_pages_missing_reason, ppt_probe_reason, workspace_has_svg_pages
+from apps.opspilot.services.python_sandbox.protocol import (
     EditResult,
     ExecuteResponse,
     FileDownloadResponse,
@@ -19,10 +20,9 @@ from deepagents.backends.protocol import (
     LsResult,
     ReadResult,
     WriteResult,
+    replace_text,
+    slice_text,
 )
-from deepagents.backends.sandbox import BaseSandbox
-
-from apps.opspilot.services.ppt_master_runtime import is_ppt_master_package, ppt_pages_missing_reason, ppt_probe_reason, workspace_has_svg_pages
 from apps.opspilot.services.python_sandbox.runtime import SandboxUnavailable
 from apps.opspilot.services.python_sandbox.virtual_paths import to_virtual_path, virtualize_text
 from apps.opspilot.services.skill_executor.path_rewriting_backend import extract_skill_names_from_text
@@ -43,7 +43,7 @@ def _file_protocol(method):
     return wrapped
 
 
-class LocalSkillBackend(BaseSandbox):
+class LocalSkillBackend:
     """Skill commands and file operations use the same sandbox as Python."""
 
     def __init__(self, sandbox, *, params_by_package=None, secret_values=None, ppt_workspace=None):
@@ -95,11 +95,16 @@ class LocalSkillBackend(BaseSandbox):
             # Relative project paths in the skill scripts resolve from the shell cwd, which is the sandbox root.
             command = "cd " + shlex.quote(ppt_root) + " && " + command
         result = self.sandbox.execute_command(command, timeout=timeout if timeout is not None else 120, env=env)
-        for secret in sorted(self._secrets, key=len, reverse=True):
-            result.output = result.output.replace(secret, "***")
+        result.output = self._redact(result.output)
         if not _FILE_PROTOCOL.get():
             result.output = virtualize_text(result.output, self.sandbox.workspace)
         return result
+
+    def _redact(self, text: str) -> str:
+        redacted = text
+        for secret in sorted(self._secrets, key=len, reverse=True):
+            redacted = redacted.replace(secret, "***")
+        return redacted
 
     def set_packages(self, packages):
         from apps.opspilot.services.skill_package.materializer import sanitize_skill_name
@@ -223,14 +228,16 @@ class LocalSkillBackend(BaseSandbox):
         except ValueError:
             return None, result_type(error="只能访问本轮任务目录")
 
-    # Resolve aliases before BaseSandbox encodes paths into its commands. Keep
-    # its bounded/paginated file protocol and execution-output secret redaction.
     @_file_protocol
     def ls(self, path):
         contained, denied = self._contained(path, LsResult)
         if denied is not None:
             return denied
-        return self._virtualize(super().ls(contained))
+        directory = Path(contained)
+        if not directory.is_dir():
+            return LsResult(error=f"Path '{path}': not_a_directory")
+        entries = [{"path": str(child), "is_dir": child.is_dir()} for child in sorted(directory.iterdir(), key=lambda item: item.name)]
+        return self._virtualize(LsResult(entries=entries))
 
     async def als(self, path):
         return await asyncio.to_thread(self.ls, path)
@@ -240,7 +247,13 @@ class LocalSkillBackend(BaseSandbox):
         contained, denied = self._contained(file_path, ReadResult)
         if denied is not None:
             return denied
-        return self._virtualize(super().read(contained, offset, limit))
+        target = Path(contained)
+        if target.is_symlink() or not target.is_file():
+            return ReadResult(error=f"File '{file_path}' not found")
+        window = slice_text(target.read_text(encoding="utf-8"), offset, limit)
+        if isinstance(window, ReadResult):
+            return window
+        return self._virtualize(ReadResult(file_data={"content": self._redact(window), "encoding": "utf-8"}))
 
     async def aread(self, file_path, offset=0, limit=2000):
         return await asyncio.to_thread(self.read, file_path, offset, limit)
@@ -250,7 +263,12 @@ class LocalSkillBackend(BaseSandbox):
         contained, denied = self._contained(file_path, WriteResult)
         if denied is not None:
             return denied
-        return self._virtualize(super().write(contained, content))
+        target = Path(contained)
+        if target.exists():
+            return WriteResult(error=f"Cannot write to {file_path} because it already exists. Read and then make an edit, or write to a new path.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8", newline="")
+        return self._virtualize(WriteResult(path=str(target)))
 
     async def awrite(self, file_path, content):
         return await asyncio.to_thread(self.write, file_path, content)
@@ -260,7 +278,15 @@ class LocalSkillBackend(BaseSandbox):
         contained, denied = self._contained(file_path, EditResult)
         if denied is not None:
             return denied
-        return self._virtualize(super().edit(contained, old_string, new_string, replace_all))
+        target = Path(contained)
+        if target.is_symlink() or not target.is_file():
+            return EditResult(error=f"Error: File '{file_path}' not found")
+        result = replace_text(target.read_text(encoding="utf-8"), old_string, new_string, replace_all)
+        if isinstance(result, str):
+            return EditResult(error=result)
+        new_content, occurrences = result
+        target.write_text(new_content, encoding="utf-8", newline="")
+        return self._virtualize(EditResult(path=str(target), occurrences=occurrences))
 
     async def aedit(self, file_path, old_string, new_string, replace_all=False):
         return await asyncio.to_thread(self.edit, file_path, old_string, new_string, replace_all)
@@ -270,7 +296,20 @@ class LocalSkillBackend(BaseSandbox):
         contained, denied = self._contained(path, GrepResult)
         if denied is not None:
             return denied
-        return self._virtualize(super().grep(pattern, contained, glob))
+        root = Path(contained)
+        files = [root] if root.is_file() else [item for item in root.rglob("*") if item.is_file() and not item.is_symlink()]
+        matches = []
+        for item in files:
+            if glob and not Path(item.name).match(glob):
+                continue
+            try:
+                text = item.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            for number, line in enumerate(text.splitlines(), 1):
+                if pattern in line:
+                    matches.append({"path": str(item), "line": number, "text": line})
+        return self._virtualize(GrepResult(matches=matches))
 
     async def agrep(self, pattern, path=None, glob=None):
         return await asyncio.to_thread(self.grep, pattern, path, glob)
@@ -280,7 +319,13 @@ class LocalSkillBackend(BaseSandbox):
         contained, denied = self._contained(path, GlobResult)
         if denied is not None:
             return denied
-        return self._virtualize(super().glob(pattern, contained))
+        root = Path(contained)
+        matches = []
+        if root.is_dir():
+            for item in root.rglob("*"):
+                if item.is_file() and not item.is_symlink() and PurePosixPath(item.relative_to(root).as_posix()).match(pattern):
+                    matches.append({"path": str(item), "is_dir": False})
+        return self._virtualize(GlobResult(matches=matches))
 
     async def aglob(self, pattern, path=None):
         return await asyncio.to_thread(self.glob, pattern, path)

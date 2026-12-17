@@ -6,10 +6,10 @@ import json
 import re
 from pathlib import Path
 
-from langchain_core.messages import AIMessage, ToolMessage
-
 from apps.opspilot.metis.llm.agent.tool_execution_planner import is_pod_restart_reason_query
 from apps.opspilot.metis.llm.chain.entity import HIDE_PLANNED_STEP_TEXT_KEY, PLANNED_FINAL_TEXT_KEY
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
+from apps.opspilot.metis.llm.common.empty_result import EMPTY_RESULT_RULE
 from apps.opspilot.metis.llm.common.tool_failure import is_tool_result_failure
 from apps.opspilot.metis.llm.tools.resident_builtins import lightweight_invoke_names
 from apps.opspilot.services.conversation_skill_package import PREPARE_CONVERSATION_SKILL_PACKAGE_TOOL, skill_package_request_needs_planner
@@ -844,8 +844,8 @@ class DeepAgentAssemblyMixin:
             "它用完整历史算出汇总行；instance_ids 留空表示该对象全部已授权实例，禁止抽样查原始时序。"
             "本步可见 mlops_predict_timeseries 时，monitor_query_metric_data 成功后立刻调用它，"
             "原样复制这次查询的 metric、instance_ids，禁止把返回的点写入 data，禁止重发监控查询。"
-            "monitor_query_metric_data 返回空矩阵、无时序或空值是查询成功但没有数据，不是参数错误。"
-            "禁止把空值说成参数无效，禁止因此改 instance_ids、dimensions、时间窗或 metric 重试。有数值就按数值回答。"
+            f"{EMPTY_RESULT_RULE}"
+            "有数值就按数值回答。"
             "问「最近 N 分钟哪些主机使用率高/Top N」时用 monitor_get_host_resource_top_by_time，"
             "窗口传 lookback_minutes，返回自带 rank；返回的 host_count/台数即全量台数，"
             "不要用 monitor_get_host_resource_snapshot 的 host_count 反推纳管总数。"

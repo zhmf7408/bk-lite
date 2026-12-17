@@ -1,15 +1,17 @@
 """MCP、Elasticsearch 与 Jenkins 公共客户端契约。"""
 
+import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 import pydantic.root_model  # noqa: F401
 import pytest
 
+from apps.opspilot.metis.llm.common import mcp_sessions
 from apps.opspilot.metis.llm.tools.elasticsearch import connection as es
 from apps.opspilot.metis.llm.tools.jenkins import connection as jenkins_conn
 from apps.opspilot.services import mcp_client
-
 
 pytestmark = pytest.mark.unit
 
@@ -71,10 +73,7 @@ def test_mcp_client_context_resolves_transport_auth_and_tool_schema():
 
     assert ExternalMCPRuntime.received == {
         "default": {
-            "url": (
-                "https://93.184.216.34/mcp"
-                "?transport=streamable_http"
-            ),
+            "url": ("https://93.184.216.34/mcp" "?transport=streamable_http"),
             "timeout": 5,
             "transport": "streamable_http",
             "headers": {"Authorization": "Basic token-value"},
@@ -117,18 +116,46 @@ def test_mcp_transport_resolution_supports_explicit_and_path_modes():
         )._resolve_transport()
         == "streamable_http"
     )
-    assert (
-        mcp_client.MCPClient(
-            "https://example.com/streamable_http"
-        )._resolve_transport()
-        == "streamable_http"
+    assert mcp_client.MCPClient("https://example.com/streamable_http")._resolve_transport() == "streamable_http"
+    assert mcp_client.MCPClient("https://example.com/events/sse")._resolve_transport() == "sse"
+
+
+def test_mcp_session_lists_tools_and_returns_call_text():
+    listed = NS(
+        tools=[
+            NS(
+                name="ping",
+                description="probe",
+                inputSchema={"type": "object", "properties": {"host": {"type": "string"}}},
+            )
+        ],
+        nextCursor=None,
     )
-    assert (
-        mcp_client.MCPClient(
-            "https://example.com/events/sse"
-        )._resolve_transport()
-        == "sse"
-    )
+    called = {}
+
+    class Session:
+        async def initialize(self):
+            return None
+
+        async def list_tools(self, cursor=None):
+            return listed
+
+        async def call_tool(self, name, arguments):
+            called["name"] = name
+            called["arguments"] = arguments
+            return NS(content=[NS(text="pong")], structuredContent=None)
+
+    @asynccontextmanager
+    async def open_session(connection):
+        yield Session()
+
+    with patch.object(mcp_sessions, "open_session", open_session):
+        client = mcp_sessions.McpServerClient({"default": {"transport": "sse", "url": "https://example.com/sse"}})
+        tools = asyncio.run(client.get_tools())
+        assert tools[0].invoke({"host": "db"}) == "pong"
+
+    assert called == {"name": "ping", "arguments": {"host": "db"}}
+    assert tools[0].args_schema.model_json_schema()["properties"]["host"]["type"] == "string"
 
 
 def test_elasticsearch_multi_instance_selection_and_prompt():
@@ -240,15 +267,11 @@ def test_jenkins_multi_instance_selection_and_prompt():
         config,
         instance_id="jenkins-a",
     )
-    prompt = jenkins_conn.get_jenkins_instances_prompt(
-        config["configurable"]
-    )
+    prompt = jenkins_conn.get_jenkins_instances_prompt(config["configurable"])
 
     assert normalized["mode"] == "multi"
     assert selected["items"][0]["name"] == "delivery"
-    assert (
-        selected["items"][0]["config"]["jenkins_username"] == "builder"
-    )
+    assert selected["items"][0]["config"]["jenkins_username"] == "builder"
     assert "默认实例为「release」" in prompt
 
 

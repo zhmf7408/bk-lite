@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
-
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.chain.compaction import CompactionConfig, compact_leaving_current_user, compact_messages
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest, MessageTrimConfig
 from apps.opspilot.metis.llm.chain.message_trim import trim_messages
 from apps.opspilot.metis.llm.chain.token_utils import count_llm_request_tokens, count_tool_schema_tokens
+from apps.opspilot.metis.llm.common.chat_message import BaseMessage, message_role
 
 LLM_CONTEXT_WINDOW_EXCEEDED = "llm_context_window_exceeded"
 CLEARED_TOOL_RESULT_PLACEHOLDER = "[工具结果已移出上下文；如有结果文件请读取文件，不要因此重复执行有副作用的操作]"
@@ -58,7 +57,7 @@ def _input_working_tokens(request: BasicLLMRequest) -> int:
 def _last_human_index(messages: list[BaseMessage]) -> int:
     last_idx = -1
     for index, message in enumerate(messages):
-        if isinstance(message, HumanMessage):
+        if message_role(message) == "human":
             last_idx = index
     return last_idx
 
@@ -74,7 +73,7 @@ def _trim_preserving_current_user(messages: list[BaseMessage], config: MessageTr
 
 
 def _irreducible_core(messages: list[BaseMessage]) -> list[BaseMessage]:
-    system_messages = [message for message in messages if isinstance(message, SystemMessage)]
+    system_messages = [message for message in messages if message_role(message) == "system"]
     last_idx = _last_human_index(messages)
     if last_idx < 0:
         return system_messages
@@ -93,7 +92,7 @@ def drop_old_tool_results(
     tool_indexes = [
         index
         for index, message in enumerate(messages or [])
-        if isinstance(message, ToolMessage) and getattr(message, "content", None) != CLEARED_TOOL_RESULT_PLACEHOLDER
+        if message_role(message) == "tool" and getattr(message, "content", None) != CLEARED_TOOL_RESULT_PLACEHOLDER
     ]
     keep = max(int(keep_recent), 0)
     if keep >= len(tool_indexes):

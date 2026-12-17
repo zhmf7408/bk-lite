@@ -6,12 +6,12 @@ import json
 import ssl
 from typing import Any
 
-from langchain_core.runnables import RunnableConfig
 from ldap3 import ALL, SIMPLE, Connection, Server, Tls
 from ldap3.core.exceptions import LDAPException
 
 from apps.core.logger import opspilot_logger as logger
 from apps.core.logger import safe_log_value
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.activedirectory.sql_engine import resolve_ad_fetch_limit
 from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, CredentialValidationError, NormalizedCredentials, normalize_credentials
 

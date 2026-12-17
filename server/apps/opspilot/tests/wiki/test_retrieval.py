@@ -63,21 +63,22 @@ def test_fallback_answer_includes_title_and_snippet():
     assert "systemctl restart nginx" in text
 
 
-def test_qa_basic_llm_request_carries_protocol_and_vendor():
+def test_qa_basic_llm_request_forces_openai_protocol_for_legacy_anthropic():
     from types import SimpleNamespace
 
     from apps.opspilot.services.wiki.retrieval_service import _qa_basic_llm_request
 
     llm = SimpleNamespace(
         vendor_id=1,
-        vendor=SimpleNamespace(vendor_type="anthropic"),
+        vendor=SimpleNamespace(vendor_type="anthropic", skip_ssl_verify=False),
         protocol_type="anthropic",
         openai_api_base="https://api.anthropic.com",
         openai_api_key="sk-test",
         model_name="claude-test",
+        context_window_tokens=8000,
     )
     request = _qa_basic_llm_request(llm, "hello", max_output_tokens=128)
-    assert request.protocol_type == "anthropic"
+    assert request.protocol_type == "openai"
     assert request.vendor_type == "anthropic"
     assert request.model == "claude-test"
     assert request.max_output_tokens == 128

@@ -17,35 +17,31 @@
 
 import base64
 from io import BytesIO
-from pathlib import PurePosixPath
 from typing import Any, Optional
 
-from apps.core.logger import opspilot_logger as logger
-from deepagents.backends.protocol import (
+from apps.opspilot.services.python_sandbox.file_index import (
+    content_text,
+    create_file_data,
+    glob_search_files,
+    grep_matches_from_files,
+    update_file_data,
+)
+from apps.opspilot.services.python_sandbox.protocol import (
     FILE_NOT_FOUND,
-    BackendProtocol,
     EditResult,
     FileData,
     FileDownloadResponse,
-    FileInfo,
     FileUploadResponse,
-    GrepMatch,
     ReadResult,
     WriteResult,
 )
-from deepagents.backends.utils import (
-    _get_file_type,
-    _glob_search_files,
-    create_file_data,
-    file_data_to_string,
-    grep_matches_from_files,
-    perform_string_replacement,
-    slice_read_response,
-    update_file_data,
-)
+from apps.opspilot.services.python_sandbox.protocol import file_info as FileInfo
+from apps.opspilot.services.python_sandbox.protocol import replace_text as perform_string_replacement
+from apps.opspilot.services.python_sandbox.protocol import slice_text as slice_read_response
+from apps.opspilot.services.python_sandbox.workspace_backend import file_kind as _get_file_type
 
 
-class MinIOBackend(BackendProtocol):
+class MinIOBackend:
     """以 MinIO bucket + namespace 前缀为存储的 deepagents 文件后端。"""
 
     def __init__(
@@ -107,7 +103,7 @@ class MinIOBackend(BackendProtocol):
         if prefix:
             if not key.startswith(prefix):
                 return None
-            rel = key[len(prefix):]
+            rel = key[len(prefix) :]
         else:
             rel = key
         return "/" + rel.lstrip("/")
@@ -221,7 +217,7 @@ class MinIOBackend(BackendProtocol):
         for fpath, fd in files.items():
             if not fpath.startswith(normalized):
                 continue
-            relative = fpath[len(normalized):]
+            relative = fpath[len(normalized) :]
             if "/" in relative:
                 subdirs.add(normalized + relative.split("/")[0] + "/")
                 continue
@@ -264,10 +260,7 @@ class MinIOBackend(BackendProtocol):
         key = self._to_key(file_path)
         if self._object_exists(key):
             return WriteResult(
-                error=(
-                    f"Cannot write to {file_path} because it already exists. "
-                    f"Read and then make an edit, or write to a new path."
-                )
+                error=(f"Cannot write to {file_path} because it already exists. " f"Read and then make an edit, or write to a new path.")
             )
         file_data = create_file_data(content)
         self._put_object_bytes(key, file_data["content"].encode("utf-8"))
@@ -285,7 +278,7 @@ class MinIOBackend(BackendProtocol):
         if file_data is None:
             return EditResult(error=f"Error: File '{file_path}' not found")
 
-        content = file_data_to_string(file_data)
+        content = content_text(file_data)
         result = perform_string_replacement(content, old_string, new_string, replace_all)
         if isinstance(result, str):
             return EditResult(error=result)
@@ -306,13 +299,13 @@ class MinIOBackend(BackendProtocol):
         result = grep_matches_from_files(files, pattern, path, glob)
         if result.error is not None:
             return result.error
-        matches: list[GrepMatch] = result.matches or []
+        matches = result.matches or []
         return matches
 
     def glob_info(self, pattern: str, path: str = "/") -> list[FileInfo]:
         """按 glob 模式匹配文件，返回 FileInfo 列表。"""
         files = self._build_files_dict()
-        result = _glob_search_files(files, pattern, path)
+        result = glob_search_files(files, pattern, path)
         if result == "No files found":
             return []
 

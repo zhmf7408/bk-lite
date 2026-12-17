@@ -1,6 +1,5 @@
 from django.db.models.functions import Length, Substr
 from django.http import JsonResponse
-from langchain_core.messages import HumanMessage, SystemMessage
 from rest_framework.decorators import action
 
 from apps.core.decorators.api_permission import HasPermission
@@ -9,6 +8,7 @@ from apps.core.utils.viewset_utils import AuthViewSet
 from apps.opspilot.memory.identity import resolve_owner_identity
 from apps.opspilot.memory.visibility import get_visible_memories_qs
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage, SystemMessage
 from apps.opspilot.metis.llm.common.llm_client_factory import LLMClientFactory
 from apps.opspilot.metis.llm.common.vendor_tls import vendor_skips_ssl_verify
 from apps.opspilot.models import LLMModel
@@ -116,7 +116,7 @@ class MemorySpaceViewSet(AuthViewSet):
                 skip_ssl_verify=vendor_skips_ssl_verify(llm_model),
                 openai_api_key=llm_model.openai_api_key,
                 model=llm_model.model_name,
-                protocol_type=llm_model.protocol_type,
+                protocol_type="openai",
                 vendor_type=llm_model.vendor.vendor_type if llm_model.vendor_id else "",
                 temperature=0.3,
             )

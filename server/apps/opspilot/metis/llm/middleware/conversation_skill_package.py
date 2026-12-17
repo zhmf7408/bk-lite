@@ -5,10 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from asgiref.sync import sync_to_async
-from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import hook_config
-from langchain_core.messages import AIMessage
 
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, hook_config
+from apps.opspilot.metis.llm.common.chat_message import AIMessage
 from apps.opspilot.services.conversation_skill_package import (
     PREPARE_CONVERSATION_SKILL_PACKAGE_TOOL,
     extract_turn_python,

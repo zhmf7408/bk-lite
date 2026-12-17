@@ -76,7 +76,7 @@ def _make_engine(workflow, entry_node_id, mocker, forced_intent):
 
     # Mock the LLM call inside IntentClassifierNode to return our forced intent
     mocker.patch(
-        "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.invoke_chat",
+        "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.complete_once",
         return_value=({"message": forced_intent}, {}, {}),
     )
 
@@ -131,7 +131,7 @@ class TestIntentRoutingPerEntryNode:
     def test_intent_node_receives_user_message(self, intent_workflow, mocker, entry_label, entry_node_id):
         """The intent classifier receives the original user message from any entry."""
         invoke_chat = mocker.patch(
-            "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.invoke_chat",
+            "apps.opspilot.utils.chat_flow_utils.nodes.intent.intent_classifier.ChatService.complete_once",
             return_value=({"message": "generate_script"}, {}, {}),
         )
 

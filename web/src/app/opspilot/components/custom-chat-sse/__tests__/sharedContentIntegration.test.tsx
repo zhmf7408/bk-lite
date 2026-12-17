@@ -5,7 +5,8 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { applyChatContentEvent, JOB_FOLLOWUP_CHECK_FAILED_EVENT, JOB_TASK_OUTCOME_EVENT, replayChatContent } from "@bk-lite/chat-content/events";
 import { ChatMarkdown, renderChatMarkdown, ChatContentProvider, ApprovalCard, JobExecutionDetails, UserChoiceCard } from "@bk-lite/chat-content/ui";
 import { loadWikiCitation } from '@bk-lite/chat-content/wikiCitation';
-import { processHistoryMessageWithExtras } from "../historyMessageProcessor";
+import { modelHistoryText, processHistoryMessageWithExtras } from "../historyMessageProcessor";
+import { renderErrorMessage } from "../toolCallRenderer";
 import { mapPlatformMessages } from "../../../../../../../webchat/packages/webchat-core/src/platform";
 import { AGUIMessageHandler } from "../aguiMessageHandler";
 import type { CustomChatMessage } from "@/app/opspilot/types/global";
@@ -225,6 +226,29 @@ describe("one content model across live and both history adapters", () => {
     expect(getByText("Job #42 · Validation failed on attempt 1")).toBeTruthy();
     expect(getByText(first.reason)).toBeTruthy();
   });
+});
+
+it("sends the provider sentence instead of the error card", () => {
+  const card = renderErrorMessage("invalid api key", "run_error", "provider_error");
+  expect(modelHistoryText(`磁盘正常\n${card}`)).toBe("磁盘正常\ninvalid api key");
+  expect(modelHistoryText("磁盘正常\n\n<!--USER_CHOICE:abc-->")).toBe("磁盘正常");
+  expect(modelHistoryText("普通正文")).toBe("普通正文");
+});
+
+it("replays the provider sentence from an error event", () => {
+  const fromError = processHistoryMessageWithExtras(
+    [{ type: "ERROR", error: "invalid api key" }],
+    "bot",
+  );
+  const fromRunError = processHistoryMessageWithExtras(
+    [{ type: "RUN_ERROR", message: "invalid api key", code: "provider_error" }],
+    "bot",
+  );
+
+  expect(fromError.content).toContain("invalid api key");
+  expect(fromError.content).not.toContain("执行过程中发生错误");
+  expect(fromRunError.content).toContain("invalid api key");
+  expect(fromRunError.content).not.toContain("执行过程中发生错误");
 });
 
 it("renders semantic tables and highlighted code, sanitizes unsafe content", () => {

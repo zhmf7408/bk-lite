@@ -12,12 +12,12 @@ from uuid import uuid4
 
 from asgiref.sync import sync_to_async
 from django.core.cache import cache
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel, Field, ValidationError
 
 from apps.opspilot.metis.llm.agent.tool_execution_planner import attachment_delivery_receipt
 from apps.opspilot.metis.llm.chain.nested_stream import isolated_child_callback_context
 from apps.opspilot.metis.llm.chain.token_utils import count_llm_request_tokens
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from apps.opspilot.metis.llm.common.llm_error_diagnostics import LLM_ERROR_TIMEOUT, classify_llm_error
 from apps.opspilot.services.caller_identity import CALLER_IDENTITY_CONFIG_KEY
 from apps.opspilot.utils.pending_question import PENDING_QUESTION_TTL_SECONDS, job_confirmation_owner, resolve_conversation_key_from_mapping
@@ -210,9 +210,9 @@ async def _collect_report_stream(model, messages: list, config: dict) -> tuple[s
     streamed = False
     async for chunk in model.astream(messages, config=config):
         parts.append(chunk.text)
-        metadata = chunk.response_metadata
+        metadata = chunk.response_metadata or {}
         finish_reason = metadata.get("finish_reason") or metadata.get("stop_reason") or finish_reason
-        streamed |= isinstance(chunk, AIMessageChunk)
+        streamed = True
     if finish_reason and finish_reason not in _COMPLETE_STREAM_REASONS:
         reason = _safe_diagnostic(finish_reason) or "incomplete"
         return "", f"报告分析流提前结束（停止原因 {reason}）"

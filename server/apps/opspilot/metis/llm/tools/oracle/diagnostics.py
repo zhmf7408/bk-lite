@@ -1,21 +1,11 @@
 """Oracle故障诊断工具"""
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 import oracledb
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
-from apps.opspilot.metis.llm.tools.oracle.connection import (
-    build_oracle_normalized_from_runnable,
-    get_oracle_connection_from_item,
-)
-from apps.opspilot.metis.llm.tools.oracle.utils import (
-    calculate_percentage,
-    execute_readonly_query,
-    format_duration,
-    format_size,
-    safe_json_dumps,
-)
+from apps.opspilot.metis.llm.tools.oracle.connection import build_oracle_normalized_from_runnable, get_oracle_connection_from_item
+from apps.opspilot.metis.llm.tools.oracle.utils import calculate_percentage, execute_readonly_query, format_duration, format_size, safe_json_dumps
 
 
 @tool()
@@ -263,7 +253,7 @@ def diagnose_connection_issues(
 
 
 @tool()
-def check_database_health(
+def check_database_health(  # noqa: C901  既有巡检分支，本次只改了导入。
     instance_name: str = None,
     instance_id: str = None,
     config: RunnableConfig = None,

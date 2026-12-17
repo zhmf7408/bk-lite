@@ -6,11 +6,11 @@ from typing import List
 
 import fitz
 import pandas as pd
-from langchain_core.documents import Document
-from apps.core.logger import opspilot_logger as logger
 from tabula.io import read_pdf
 from tqdm import tqdm
 
+from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.loader.document import Document
 from apps.opspilot.metis.ocr.base_ocr import BaseOCR
 
 

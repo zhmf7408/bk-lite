@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 from django.test import override_settings
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from apps.opspilot.metis.llm.chain.nested_stream import OWNED_EVENT_QUEUE_KEY
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
 from apps.opspilot.metis.llm.middleware.terminal_user_choice import TerminalUserChoiceMiddleware
 from apps.opspilot.utils.pending_question import (
     TERMINAL_CHOICE_METADATA,
@@ -525,9 +525,8 @@ def test_tool_picker_filters_stored_job_inventory_by_the_original_task_type():
 
 @pytest.mark.asyncio
 async def test_agent_emits_job_card_even_when_model_never_calls_choice():
-    from langchain.agents import create_agent
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-    from langchain_core.tools import tool
+    from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel, create_agent
+    from apps.opspilot.metis.llm.common.tool_shell import tool
 
     class Model(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
@@ -571,9 +570,8 @@ def test_delayed_card_answer_never_consumes_replacement():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("options", [["指标 A", "指标 B"], []])
 async def test_tool_declared_question_ends_agent_and_preserves_original_evidence(options):
-    from langchain.agents import create_agent
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-    from langchain_core.tools import tool
+    from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel, create_agent
+    from apps.opspilot.metis.llm.common.tool_shell import tool
 
     class Model(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
@@ -609,7 +607,7 @@ async def test_tool_declared_question_ends_agent_and_preserves_original_evidence
     evidence = deserialize_evidence(pending["evidence_messages"])
     assert not messages_include_terminal_choice(evidence)
     for messages in (response["messages"], evidence):
-        results = [(m.name, m.tool_call_id) for m in messages if isinstance(m, ToolMessage)]
+        results = [(m.name, m.tool_call_id) for m in messages if getattr(m, "type", "") == "tool"]
         assert results == [("select_metric", "query")]
 
 

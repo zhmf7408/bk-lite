@@ -1,7 +1,5 @@
 """PostgreSQL高级查询分析工具"""
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.postgres.utils import calculate_percentage, execute_readonly_query, format_size, safe_json_dumps
 
 

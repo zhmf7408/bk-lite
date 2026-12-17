@@ -3,9 +3,7 @@
 import re
 from typing import List, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.sql_guard import (
     detect_select_star,
     detect_sensitive_in_select,

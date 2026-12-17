@@ -11,29 +11,21 @@ import time
 from asgiref.sync import sync_to_async
 
 from apps.core.logger import opspilot_logger as logger
-from apps.opspilot.metis.llm.agent.deep_agent import DeepAgentGraph, DeepAgentRequest
+from apps.opspilot.metis.llm.agent.codex_skill import CodexSkillGraph, CodexSkillRequest, RetiredAnthropicGraph, uses_retired_anthropic
 from apps.opspilot.metis.llm.common.llm_error_diagnostics import append_exception_content, exception_content
 
 
 def create_agent_instance(skill_type, chat_kwargs):
+    """创建这一轮技能对话。
+
+    skill_type 只作保存，不参与分流。协议或供应商类型为 Anthropic 时不启动 Codex。
+    其余请求走 Codex 一轮一进程。
     """
-    创建 Agent 实例和请求对象。
-
-    单 Agent 架构：所有 skill_type 都统一进入 DeepAgent 引擎。
-    deepagents 原生提供规划、子代理、虚拟文件系统与技能；知识库通过
-    knowledge_retrieve 工具 + 可选预检索接入。
-    skill_type 只作为持久化配置字段透传，不参与运行时分流。
-
-    Args:
-        skill_type: 技能类型配置字段；运行时统一路由到 DeepAgent
-        chat_kwargs: Agent 请求参数字典
-
-    Returns:
-        tuple: (graph, request) - Agent 图实例和请求对象
-    """
-    request = DeepAgentRequest(**chat_kwargs)
-    graph = DeepAgentGraph()
-    return graph, request
+    kwargs = dict(chat_kwargs or {})
+    request = CodexSkillRequest(**kwargs)
+    if uses_retired_anthropic(kwargs):
+        return RetiredAnthropicGraph(), request
+    return CodexSkillGraph(), request
 
 
 def normalize_llm_error_message(error_msg: str) -> str:

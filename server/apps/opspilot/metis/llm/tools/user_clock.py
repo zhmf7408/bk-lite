@@ -8,8 +8,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from langchain_core.runnables import RunnableConfig
-
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.date.current_time import resolve_user_timezone
 
 _TIME_PARSE_ERROR = "时间格式无法识别。可以用 2026-10-22 14:28:00，或带偏移的 2026-10-22T06:28:00Z。"

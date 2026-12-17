@@ -1,9 +1,8 @@
 from typing import Dict, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from redis.exceptions import RedisError
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import build_redis_normalized_from_runnable, get_redis_connection_from_item
 from apps.opspilot.metis.llm.tools.redis.utils import build_error_response, build_success_response
@@ -50,9 +49,7 @@ def redis_zrange(
 
 
 @tool()
-def redis_zrem(
-    key: str, member: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_zrem(key: str, member: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """从 Redis sorted set 中移除成员。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -67,9 +64,7 @@ def redis_zrem(
 
 
 @tool()
-def redis_zscore(
-    key: str, member: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_zscore(key: str, member: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """获取 Redis sorted set 成员的分值。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -145,9 +140,7 @@ def redis_zrangebyscore(
 
 
 @tool()
-def redis_zrank(
-    key: str, member: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_zrank(key: str, member: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """获取成员在 Redis sorted set 中的排名。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

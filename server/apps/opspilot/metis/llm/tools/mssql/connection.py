@@ -2,18 +2,13 @@ import json
 from typing import Any, Dict, Literal, Optional
 
 import pyodbc
-from langchain_core.runnables import RunnableConfig
-from apps.core.logger import opspilot_logger as logger
 
-from apps.opspilot.metis.llm.tools.common.credentials import (
-    CredentialItem,
-    CredentialValidationError,
-    NormalizedCredentials,
-    normalize_credentials,
-)
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
+from apps.opspilot.metis.llm.tools.common.credentials import CredentialItem, CredentialValidationError, NormalizedCredentials, normalize_credentials
 from apps.opspilot.metis.llm.tools.mssql.utils import get_available_driver
 
 if not hasattr(pyodbc, "connect"):
+
     def _missing_pyodbc_connect(*args, **kwargs):
         raise RuntimeError("pyodbc.connect is unavailable")
 

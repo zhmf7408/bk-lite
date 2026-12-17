@@ -13,14 +13,10 @@ import uuid
 from asgiref.sync import sync_to_async
 
 from apps.core.logger import opspilot_logger as logger
+from apps.core.logger import safe_exception_info
+from apps.opspilot.metis.llm.agent.codex_skill import retired_skill_message, user_facing_provider_error
 from apps.opspilot.metis.llm.chain.entity import is_ephemeral_agui_custom_event
-from apps.opspilot.metis.llm.common.llm_error_diagnostics import (
-    append_exception_content,
-    classify_llm_error,
-    format_llm_failure_log,
-    localized_llm_user_message,
-    summarize_llm_endpoint,
-)
+from apps.opspilot.metis.llm.common.llm_error_diagnostics import classify_llm_error
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
 from apps.opspilot.models import LLMModel, SkillRequestLog
 from apps.opspilot.services.chat_service import chat_service
@@ -438,40 +434,68 @@ def _prepare_agui_chat_kwargs(params):
     return chat_kwargs
 
 
+def _finished_text_events(params, text: str, *, catalog_event=None, choice_event=None) -> list[dict]:
+    message_id = uuid.uuid4().hex
+    run_id = uuid.uuid4().hex
+    thread_id = str((params or {}).get("thread_id") or (params or {}).get("skill_session_id") or (params or {}).get("session_id") or message_id)
+    now = int(time.time() * 1000)
+    # 页面把没有 RUN_FINISHED 的流结束当成断线。确认和放弃都不进模型，也要按正常一轮收尾。
+    events = [
+        {"type": "RUN_STARTED", "threadId": thread_id, "runId": run_id, "timestamp": now},
+    ]
+    if isinstance(catalog_event, dict):
+        events.append({"type": "CUSTOM", "name": "skill_package_catalog_changed", "value": catalog_event, "timestamp": now})
+    events.extend(
+        (
+            {"type": "TEXT_MESSAGE_START", "message_id": message_id, "timestamp": now},
+            {"type": "TEXT_MESSAGE_CONTENT", "message_id": message_id, "delta": text, "timestamp": now},
+            {"type": "TEXT_MESSAGE_END", "message_id": message_id, "timestamp": now},
+        )
+    )
+    if isinstance(choice_event, dict):
+        events.append({"type": "CUSTOM", "name": "user_choice_request", "value": choice_event, "timestamp": now})
+    events.append({"type": "RUN_FINISHED", "threadId": thread_id, "runId": run_id, "timestamp": now})
+    return events
+
+
+def skill_package_commit_events(params) -> list[dict] | None:
+    """确认写入不进模型。没有成稿时返回 None。"""
+    direct_reply = try_commit_conversation_skill_package(params)
+    choice_event = None
+    catalog_event = None
+    if isinstance(direct_reply, dict):
+        choice_event = direct_reply.get("choice")
+        catalog_event = direct_reply.get("catalog")
+        direct_reply = str(direct_reply.get("reply") or "")
+    if not direct_reply:
+        return None
+    return _finished_text_events(params, str(direct_reply), catalog_event=catalog_event, choice_event=choice_event)
+
+
+def retired_protocol_events(params) -> list[dict] | None:
+    """已保存的 Anthropic 记录直接说明停止支持，不格式化，也不启动模型。"""
+    model_id = (params or {}).get("llm_model")
+    if not model_id:
+        return None
+    message = retired_skill_message(LLMModel.objects.get(id=model_id))
+    if not message:
+        return None
+    return _finished_text_events(params, message)
+
+
 async def _generate_agui_stream(params, skill_name, skill_type, show_think, final_stats, kwargs, current_ip, user_message, skill_id, history_log):
     locale = (params or {}).get("locale") or (kwargs or {}).get("locale") or "en"
     token = set_run_locale(locale)
     try:
         logger.info(f"[AGUI Chat] 开始异步流处理 - skill_name: {skill_name}, skill_type: {skill_type}, show_think: {show_think}")
-        direct_reply = await sync_to_async(try_commit_conversation_skill_package, thread_sensitive=True)(params)
-        choice_event = None
-        catalog_event = None
-        if isinstance(direct_reply, dict):
-            choice_event = direct_reply.get("choice")
-            catalog_event = direct_reply.get("catalog")
-            direct_reply = str(direct_reply.get("reply") or "")
-        if direct_reply:
-            message_id = uuid.uuid4().hex
-            run_id = uuid.uuid4().hex
-            thread_id = str(params.get("thread_id") or params.get("skill_session_id") or params.get("session_id") or message_id)
-            now = int(time.time() * 1000)
-            # 页面把没有 RUN_FINISHED 的流结束当成断线。确认和放弃都不进模型，也要按正常一轮收尾。
-            events = [
-                {"type": "RUN_STARTED", "threadId": thread_id, "runId": run_id, "timestamp": now},
-            ]
-            if isinstance(catalog_event, dict):
-                events.append({"type": "CUSTOM", "name": "skill_package_catalog_changed", "value": catalog_event, "timestamp": now})
-            events.extend(
-                (
-                    {"type": "TEXT_MESSAGE_START", "message_id": message_id, "timestamp": now},
-                    {"type": "TEXT_MESSAGE_CONTENT", "message_id": message_id, "delta": direct_reply, "timestamp": now},
-                    {"type": "TEXT_MESSAGE_END", "message_id": message_id, "timestamp": now},
-                )
-            )
-            if isinstance(choice_event, dict):
-                events.append({"type": "CUSTOM", "name": "user_choice_request", "value": choice_event, "timestamp": now})
-            events.append({"type": "RUN_FINISHED", "threadId": thread_id, "runId": run_id, "timestamp": now})
+        events = await sync_to_async(skill_package_commit_events, thread_sensitive=True)(params)
+        if events:
             for event in events:
+                yield _build_sse_line(event)
+            return
+        retired_events = await sync_to_async(retired_protocol_events, thread_sensitive=True)(params)
+        if retired_events:
+            for event in retired_events:
                 yield _build_sse_line(event)
             return
         # F044: 把取模型 / 格式化参数 / 创建 Agent 实例（构造 request/graph）的同步前置工作
@@ -510,40 +534,32 @@ async def _generate_agui_stream(params, skill_name, skill_type, show_think, fina
             accumulated_content.append(wiki_citations_event)
             yield _build_sse_line(wiki_citations_event)
 
-        logger.info(f"[AGUI Chat] 开始 graph.agui_stream, request_id={getattr(request, 'thread_id', '?')}")
-        try:
-            async for sse_line in graph.agui_stream(
-                request,
-                token_usage_accumulator=token_usage_accumulator,
-            ):
-                # 中断由 graph SSE 主循环的 InterruptWatch 统一处理，此处不再每帧查库。
-                output_line = sse_line
-                immediate_lines = []
-                if sse_line.startswith("data: "):
-                    try:
-                        data_json = json.loads(sse_line[6:].strip())
-                        output_line, immediate_lines = _handle_agui_data_event(data_json, state, show_think, enable_thinking_split)
-                        if not is_ephemeral_agui_custom_event(data_json):
-                            accumulated_content.append(data_json)
-                    except (json.JSONDecodeError, ValueError) as parse_err:
-                        sample = sse_line[6:].strip()[:200]
-                        logger.warning(f"[AGUI Chat] 跳过无法解析的 SSE 行: {parse_err}; 内容样本: {sample!r}")
+        logger.info("[AGUI Chat] 开始 graph.agui_stream, request_id=%s", getattr(request, "thread_id", "?"))
+        async for sse_line in graph.agui_stream(
+            request,
+            token_usage_accumulator=token_usage_accumulator,
+        ):
+            # 中断由 graph SSE 主循环的 InterruptWatch 统一处理，此处不再每帧查库。
+            output_line = sse_line
+            immediate_lines = []
+            if sse_line.startswith("data: "):
+                try:
+                    data_json = json.loads(sse_line[6:].strip())
+                    output_line, immediate_lines = _handle_agui_data_event(data_json, state, show_think, enable_thinking_split)
+                    if not is_ephemeral_agui_custom_event(data_json):
+                        accumulated_content.append(data_json)
+                except (json.JSONDecodeError, ValueError) as parse_err:
+                    logger.warning(
+                        "event=agui_sse_line_skipped failed_stage=agui_stream error_type=%s line_chars=%s",
+                        type(parse_err).__name__,
+                        len(sse_line),
+                    )
 
-                for line in immediate_lines:
-                    yield line
+            for line in immediate_lines:
+                yield line
 
-                if output_line:
-                    yield output_line
-        except Exception as stream_err:
-            classification = classify_llm_error(stream_err)
-            logger.error(
-                format_llm_failure_log(
-                    stage="agui_chat.graph_stream",
-                    classification=classification,
-                    endpoint=summarize_llm_endpoint(request),
-                )
-            )
-            raise
+            if output_line:
+                yield output_line
 
         final_stats["content"] = accumulated_content
         final_stats["usage"] = token_usage_accumulator.as_openai_usage()
@@ -575,25 +591,13 @@ async def _generate_agui_stream(params, skill_name, skill_type, show_think, fina
         )
     except Exception as e:
         classification = classify_llm_error(e)
-        endpoint = summarize_llm_endpoint(
-            model=str((kwargs or {}).get("model") or (params or {}).get("model") or ""),
-            api_base=str((kwargs or {}).get("openai_api_base") or (params or {}).get("openai_api_base") or ""),
-        )
         logger.error(
-            format_llm_failure_log(
-                stage="agui_chat",
-                classification=classification,
-                endpoint=endpoint,
-            ),
-            exc_info=True,
+            "event=agui_stream_failed failed_stage=agui_stream error_type=%s classification=%s",
+            type(e).__name__,
+            classification["code"],
+            exc_info=safe_exception_info(e),
         )
-        shown = append_exception_content(
-            localized_llm_user_message(
-                classification,
-                (kwargs or {}).get("locale") or (params or {}).get("locale"),
-            ),
-            e,
-        )
+        shown = user_facing_provider_error(e)
         error_data = {
             "type": "ERROR",
             "error": shown[:1000],
@@ -683,8 +687,13 @@ def _log_and_update_tokens_agui(final_stats, skill_name, skill_id, current_ip, k
             usage["completion_tokens"],
             usage["total_tokens"],
         )
-    except Exception as e:
-        logger.error(f"AGUI log update error: {e}")
+    except Exception as exc:
+        logger.error(
+            "event=agui_token_log_failed skill_id=%s failed_stage=token_log error_type=%s",
+            skill_id,
+            type(exc).__name__,
+            exc_info=safe_exception_info(exc),
+        )
 
 
 def stream_agui_chat(params, skill_name, kwargs, current_ip, user_message, skill_id=None, history_log=None):

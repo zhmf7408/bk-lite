@@ -1,10 +1,10 @@
-from typing import Optional
+from typing import Annotated, Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
-from apps.core.logger import opspilot_logger as logger
+from pydantic import Field
 from redis.exceptions import RedisError
 
+from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import build_redis_normalized_from_runnable, get_redis_connection_from_item
 from apps.opspilot.metis.llm.tools.redis.hash import redis_hgetall
@@ -47,9 +47,7 @@ def redis_dbsize(instance_name: Optional[str] = None, instance_id: Optional[str]
 
 
 @tool()
-def redis_info(
-    section: str = "default", instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_info(section: str = "default", instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """获取 Redis 服务端信息，可指定 section。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -80,7 +78,7 @@ def redis_client_list(instance_name: Optional[str] = None, instance_id: Optional
 
 @tool()
 def redis_scan_keys(
-    pattern: str = "*",
+    pattern: Annotated[str, Field(description="Redis glob。星号匹配任意长度。精确读取某个 string key 用 redis_get。")] = "*",
     count: int = 100,
     cursor: int = 0,
     instance_name: Optional[str] = None,
@@ -117,7 +115,12 @@ def redis_key_type(key: str, instance_name: Optional[str] = None, instance_id: O
 
 
 @tool()
-def redis_exists(key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
+def redis_exists(
+    key: Annotated[str, Field(description="完整 key，原样判断是否存在。星号是字面量，不是通配。按模式找 key 用 redis_scan_keys。")],
+    instance_name: Optional[str] = None,
+    instance_id: Optional[str] = None,
+    config: RunnableConfig = None,
+):
     """检查指定 key 是否存在。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -132,9 +135,7 @@ def redis_exists(key: str, instance_name: Optional[str] = None, instance_id: Opt
 
 
 @tool()
-def redis_expire(
-    key: str, seconds: int, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_expire(key: str, seconds: int, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """为指定 key 设置过期时间（秒）。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -179,9 +180,7 @@ def redis_delete(key: str, instance_name: Optional[str] = None, instance_id: Opt
 
 
 @tool()
-def redis_rename(
-    old_key: str, new_key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_rename(old_key: str, new_key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """重命名 Redis key。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -257,7 +256,15 @@ def redis_get_key_value(
             if key_type == "zset":
                 count_result = redis_zcard.invoke({"key": key, "instance_name": instance_name, "instance_id": instance_id, "config": config})
                 range_result = redis_zrange.invoke(
-                    {"key": key, "start": 0, "end": max_items - 1, "withscores": True, "instance_name": instance_name, "instance_id": instance_id, "config": config}
+                    {
+                        "key": key,
+                        "start": 0,
+                        "end": max_items - 1,
+                        "withscores": True,
+                        "instance_name": instance_name,
+                        "instance_id": instance_id,
+                        "config": config,
+                    }
                 )
                 count = count_result["data"]["count"]
                 value = range_result["data"]
@@ -266,7 +273,9 @@ def redis_get_key_value(
                 )
 
             if key_type in ("ReJSON-RL", "json"):
-                result = redis_json_get.invoke({"name": key, "path": "$", "instance_name": instance_name, "instance_id": instance_id, "config": config})
+                result = redis_json_get.invoke(
+                    {"name": key, "path": "$", "instance_name": instance_name, "instance_id": instance_id, "config": config}
+                )
                 return build_success_response({"key": key, "exists": True, "type": key_type, "ttl": ttl, "value": result["data"]})
 
             return build_success_response(
@@ -287,9 +296,7 @@ def redis_get_key_summary(
     config: RunnableConfig = None,
 ):
     """获取 Redis key 的摘要信息，适合巡检和快速阅读。"""
-    result = redis_get_key_value.invoke(
-        {"key": key, "config": config, "instance_name": instance_name, "instance_id": instance_id}
-    )
+    result = redis_get_key_value.invoke({"key": key, "config": config, "instance_name": instance_name, "instance_id": instance_id})
     if not result.get("success"):
         return result
 
@@ -329,9 +336,7 @@ def redis_get_key_summary(
 
 
 @tool()
-def redis_flushdb(
-    confirm: bool = False, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_flushdb(confirm: bool = False, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """清空当前 Redis 数据库，必须显式 confirm=True。"""
     confirm_error = require_confirm(confirm, "flushdb")
     if confirm_error:

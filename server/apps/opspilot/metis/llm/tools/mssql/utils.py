@@ -5,9 +5,9 @@ import re
 from numbers import Number
 
 import pyodbc
-from langchain_core.runnables import RunnableConfig
 
 from apps.core.logger import opspilot_logger as logger
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig
 from apps.opspilot.metis.llm.tools.common.sql_guard import log_db_failure, run_blocking
 
 # 合法的数据库标识符:字母、数字、下划线,长度受限,防止 SQL 注入(如 ']' 逃逸 [] 引用)

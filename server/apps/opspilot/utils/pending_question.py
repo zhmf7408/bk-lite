@@ -11,11 +11,10 @@ import uuid
 from typing import Any
 
 from django.core.cache import cache
-from langchain_core.load import dumpd, load
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from apps.core.logger import opspilot_logger as logger
 from apps.opspilot.metis.llm.chain.prepare_llm_context import drop_old_tool_results
+from apps.opspilot.metis.llm.common.chat_message import ChatMessage, message_role
 
 PENDING_QUESTION_PREFIX = "opspilot:pending_question"
 K8S_ANALYSIS_STASH_PREFIX = "opspilot:k8s_analysis_detail"
@@ -192,43 +191,82 @@ def _is_expired(payload: dict[str, Any], *, now_ms: int | None = None) -> bool:
     return current - created > PENDING_QUESTION_TTL_SECONDS * 1000
 
 
-def collect_evidence_messages(messages: list[Any] | None) -> list[BaseMessage]:
-    """只保留当前用户消息之后的 AI tool_calls 与 ToolMessage。"""
+def collect_evidence_messages(messages: list[Any] | None) -> list[Any]:
+    """只保留当前用户消息之后的 AI tool_calls 与工具结果。"""
     items = list(messages or [])
     last_human = -1
     for index, message in enumerate(items):
-        if isinstance(message, HumanMessage) or getattr(message, "type", "") == "human":
+        if message_role(message) == "human":
             last_human = index
     current = items[last_human + 1 :] if last_human >= 0 else items
-    evidence: list[BaseMessage] = []
+    evidence: list[Any] = []
     for message in current:
         tool_calls = getattr(message, "tool_calls", None) or []
-        message_type = str(getattr(message, "type", "") or "")
-        if tool_calls and message_type in {"ai", "AIMessage"}:
+        role = message_role(message)
+        if tool_calls and role == "ai":
             evidence.append(message)
             continue
-        if isinstance(message, ToolMessage) or message_type == "tool":
+        if role == "tool":
             evidence.append(message)
     return drop_old_tool_results(evidence)
+
+
+def _plain_evidence(message: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "type": str(getattr(message, "type", "") or ""),
+        "content": getattr(message, "content", ""),
+    }
+    name = getattr(message, "name", None)
+    if name:
+        payload["name"] = name
+    tool_call_id = getattr(message, "tool_call_id", None)
+    if tool_call_id:
+        payload["tool_call_id"] = tool_call_id
+    tool_calls = getattr(message, "tool_calls", None) or []
+    if tool_calls:
+        payload["tool_calls"] = [dict(call) for call in tool_calls]
+    artifact = getattr(message, "artifact", None)
+    if artifact is not None:
+        payload["artifact"] = artifact
+    metadata = getattr(message, "response_metadata", None) or {}
+    if metadata:
+        payload["response_metadata"] = dict(metadata)
+    return payload
+
+
+def _message_from_plain(item: dict[str, Any]) -> ChatMessage | None:
+    kind = str(item.get("type") or "")
+    if kind not in {"ai", "tool", "human", "system"}:
+        return None
+    content = item.get("content") if item.get("content") is not None else ""
+    return ChatMessage(
+        content,
+        role=kind,
+        name=item.get("name") or None,
+        tool_calls=list(item.get("tool_calls") or []),
+        tool_call_id=str(item.get("tool_call_id") or ""),
+        artifact=item.get("artifact"),
+        response_metadata=dict(item.get("response_metadata") or {}),
+    )
 
 
 def serialize_evidence(messages: list[Any] | None) -> list[dict[str, Any]]:
     serialized = []
     for message in messages or []:
-        if isinstance(message, BaseMessage):
-            serialized.append(dumpd(message))
+        if message_role(message):
+            serialized.append(_plain_evidence(message))
     return serialized
 
 
-def deserialize_evidence(raw: Any) -> list[BaseMessage]:
+def deserialize_evidence(raw: Any) -> list[ChatMessage]:
     if not isinstance(raw, list):
         return []
-    messages: list[BaseMessage] = []
+    messages: list[ChatMessage] = []
     for item in raw:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or "lc" in item:
             continue
-        loaded = load(item)
-        if isinstance(loaded, BaseMessage):
+        loaded = _message_from_plain(item)
+        if loaded is not None:
             messages.append(loaded)
     return messages
 
@@ -408,10 +446,10 @@ def consume_pending_question(conversation_key: str, *, expected: dict[str, Any] 
 
 
 def splice_evidence_messages(
-    messages: list[BaseMessage],
-    evidence: list[BaseMessage],
+    messages: list[Any],
+    evidence: list[Any],
     question_text: str,
-) -> list[BaseMessage]:
+) -> list[Any]:
     """把证据插到提问文本之前，使顺序与未被打断时一致。"""
     if not evidence:
         return list(messages or [])
@@ -419,7 +457,7 @@ def splice_evidence_messages(
     insert_at = len(messages)
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
-        if not isinstance(message, AIMessage) and getattr(message, "type", "") != "ai":
+        if message_role(message) != "ai":
             continue
         content = str(getattr(message, "content", "") or "")
         if target and target in content:
@@ -453,10 +491,10 @@ def is_numbered_question(text: str) -> bool:
 def messages_include_terminal_choice(messages: list[Any] | None) -> bool:
     """只有本步发卡产生的回执可以暂停外层计划。"""
     for message in messages or []:
-        if isinstance(message, AIMessage):
+        if message_role(message) == "ai":
             receipt = message.response_metadata
         elif (
-            isinstance(message, ToolMessage)
+            message_role(message) == "tool"
             and message.status == "success"
             and message.name in {"request_user_choice", "prepare_conversation_skill_package"}
         ):

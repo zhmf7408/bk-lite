@@ -1,10 +1,9 @@
 import json
 from typing import Optional
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from redis.exceptions import RedisError
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import build_redis_normalized_from_runnable, get_redis_connection_from_item
 from apps.opspilot.metis.llm.tools.redis.utils import build_error_response, build_success_response
@@ -41,9 +40,7 @@ def redis_json_set(
 
 
 @tool()
-def redis_json_get(
-    name: str, path: str = "$", instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_json_get(name: str, path: str = "$", instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """读取 Redis JSON 文档指定 path 的值。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -58,9 +55,7 @@ def redis_json_get(
 
 
 @tool()
-def redis_json_del(
-    name: str, path: str = "$", instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_json_del(name: str, path: str = "$", instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """删除 Redis JSON 文档指定 path 的值。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

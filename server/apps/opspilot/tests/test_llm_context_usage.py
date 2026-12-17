@@ -1,13 +1,13 @@
 """Usage ring snapshot is derived from the next packet, not stored session fields."""
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
 from apps.opspilot.metis.llm.chain.compaction import SUMMARY_HUMAN_PREFIX
 from apps.opspilot.metis.llm.chain.context_usage import summarize_llm_context_usage
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
 from apps.opspilot.metis.llm.chain.token_utils import count_llm_request_tokens, count_tool_schema_tokens
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 
 _SECRET = "sk-usage-ring-PROMPT-SENTINEL"
 

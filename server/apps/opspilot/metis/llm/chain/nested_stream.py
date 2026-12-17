@@ -8,17 +8,33 @@ SSE 仍要等它收尾。这里的桥只往 ``agui_owned_event_queue`` 放事件
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Iterator
 from uuid import UUID
 
-from langchain_core.callbacks import AsyncCallbackHandler
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessageChunk, ToolMessage
-from langchain_core.outputs import ChatGenerationChunk, GenerationChunk
-from langchain_core.runnables.config import var_child_runnable_config
+from apps.opspilot.metis.llm.common.chat_message import AIMessageChunk, ToolMessage
+
+
+class AsyncCallbackHandler:
+    pass
+
+
+class BaseChatModel:
+    pass
+
+
+class ChatGenerationChunk:
+    pass
+
+
+class GenerationChunk:
+    pass
+
+
+var_child_runnable_config = contextvars.ContextVar("var_child_runnable_config", default=None)
 
 OWNED_EVENT_QUEUE_KEY = "agui_owned_event_queue"
 OWNED_STREAM_CONTEXT_KEY = "agui_owned_stream_context"

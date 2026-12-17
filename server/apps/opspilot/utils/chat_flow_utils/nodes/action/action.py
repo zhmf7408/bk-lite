@@ -9,12 +9,12 @@ from typing import Any, Dict
 
 import requests
 from django.utils import timezone
-from langchain_core.messages import HumanMessage, SystemMessage
 
 from apps.core.logger import opspilot_logger as logger
 from apps.core.utils.safe_requests import safe_delete, safe_get, safe_patch, safe_post, safe_put
 from apps.core.utils.safe_template import TemplateSecurityError, safe_render
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage, SystemMessage
 from apps.opspilot.metis.llm.common.llm_client_factory import LLMClientFactory, resolve_gateway_temperature
 from apps.opspilot.metis.llm.common.vendor_tls import vendor_skips_ssl_verify
 from apps.opspilot.models import LLMModel, WorkflowAttachmentAsset
@@ -35,7 +35,7 @@ def optimize_email_content_with_llm(*, model_id: int, title: str, content: str, 
         skip_ssl_verify=vendor_skips_ssl_verify(llm_model),
         openai_api_key=llm_model.openai_api_key,
         model=llm_model.model_name,
-        protocol_type=llm_model.protocol_type,
+        protocol_type="openai",
         vendor_type=llm_model.vendor.vendor_type if llm_model.vendor_id else "",
         temperature=resolve_gateway_temperature(
             llm_model.model_name,

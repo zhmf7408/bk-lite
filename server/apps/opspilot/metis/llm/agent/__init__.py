@@ -1,18 +1,13 @@
-"""DeepAgent 包入口。
+"""Agent 包入口。
 
-子模块（如 ``tool_execution_planner``）必须能在不导入 ``deep_agent`` 的情况下加载。
-否则 ``node → tool_runtime → agent.tool_execution_planner → agent.__init__ → deep_agent → node``
-会在「先 import node」时形成循环导入，单测按文件收集会失败。
+请求类型按需加载，避免 ``node`` 与本包互相导入。
 """
 
 from typing import Any
 
 __all__ = [
-    "DeepAgentGraph",
     "DeepAgentRequest",
     "DeepAgentResponse",
-    "DeepAgentState",
-    "DeepAgentNode",
 ]
 
 _DEEP_AGENT_EXPORTS = frozenset(__all__)

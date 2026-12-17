@@ -1,7 +1,6 @@
 import json
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
 
 from apps.opspilot.metis.llm.agent.tool_execution_planner import (
     GENERATE_ATTACHMENT_FILE_TOOL_NAME,
@@ -10,6 +9,7 @@ from apps.opspilot.metis.llm.agent.tool_execution_planner import (
     attachment_delivery_receipt,
     requested_attachment_file_type,
 )
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 from apps.opspilot.metis.llm.tools.resident_builtins import forced_resident_steps, looks_like_attachment_file_task
 
 pytestmark = pytest.mark.unit

@@ -240,9 +240,61 @@ def test_current_turn_images_go_to_extra_config_not_blank_history(mocker):
     chat_kwargs, _, _ = ChatService.format_chat_server_kwargs(kwargs, llm_model)
 
     assert chat_kwargs["user_message"] == "介绍下网络吞吐趋势"
+    assert chat_kwargs["extra_config"]["is_multimodal"] is True
     assert chat_kwargs["extra_config"]["current_image_data"][0].startswith("data:image/png;base64,")
     assert chat_kwargs["chat_history"] == [
         {"event": "user", "message": "上一问"},
         {"event": "bot", "message": "上一答"},
     ]
     assert all(item.get("message") != "" for item in chat_kwargs["chat_history"])
+
+
+def test_text_only_model_drops_current_images(mocker):
+    llm_model = mocker.Mock()
+    llm_model.openai_api_base = "https://example.com/v1"
+    llm_model.openai_api_key = "key"
+    llm_model.model_name = "gpt-4o"
+    llm_model.protocol_type = "openai"
+    llm_model.vendor = None
+    llm_model.vendor_id = None
+    llm_model.context_window_tokens = 8000
+    llm_model.pk = 1
+    llm_model.is_multimodal = False
+
+    mocker.patch("apps.opspilot.services.chat_service.resolve_skill_params", return_value="system")
+    mocker.patch("apps.opspilot.services.chat_service.SkillTools.objects.filter", return_value=[])
+
+    png = b"\x89PNG\r\n\x1a\n" + b"pixels"
+    attachment = SimpleNamespace(
+        mime_type="image/png",
+        original_name="shot.png",
+        parsed_text="",
+        file=ContentFile(png),
+    )
+    user_message, _remaining = compose_user_message(
+        "介绍下网络吞吐趋势",
+        [attachment],
+        token_budget=100,
+        per_file_cap=100,
+        include_images=True,
+    )
+    kwargs = {
+        "user_message": user_message,
+        "chat_history": [],
+        "skill_prompt": "system",
+        "skill_params": [],
+        "temperature": 0.1,
+        "user_id": 1,
+        "enable_rag": False,
+        "enable_rag_knowledge_source": False,
+        "skill_type": 1,
+        "locale": "zh-Hans",
+        "tools": [],
+        "conversation_window_size": 10,
+    }
+
+    chat_kwargs, _, _ = ChatService.format_chat_server_kwargs(kwargs, llm_model)
+
+    assert chat_kwargs["user_message"] == "介绍下网络吞吐趋势"
+    assert chat_kwargs["extra_config"]["is_multimodal"] is False
+    assert "current_image_data" not in chat_kwargs["extra_config"]

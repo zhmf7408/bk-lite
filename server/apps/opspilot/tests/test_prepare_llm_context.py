@@ -3,13 +3,13 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest, MessageTrimConfig
 from apps.opspilot.metis.llm.chain.prepare_llm_context import CLEARED_TOOL_RESULT_PLACEHOLDER, LLMContextWindowExceeded, prepare_messages_for_llm
 from apps.opspilot.metis.llm.chain.token_utils import count_llm_request_tokens, count_message_tokens, count_text_tokens, count_tool_schema_tokens
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 
 
 @pytest.mark.asyncio

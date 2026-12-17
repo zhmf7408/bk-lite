@@ -54,9 +54,11 @@ def chat_flow_test_execute_task(workflow_id, node_id, input_data, entry_type, ex
             engine = create_chat_flow_engine(workflow, node_id, entry_type=entry_type, execution_id=execution_id)
             if entry_type:
                 engine.entry_type = entry_type
-            # 来自配置页"测试"的执行，标记 is_test，便于与真实对话执行区分
+            # 来自配置页"测试"的执行，标记 is_test，便于与真实对话执行区分。
+            # 这条执行没有人在线点确认卡，沿用无人值守，跳过确认而不是停住等人。
             engine.is_test = True
-            engine.execute(input_data)
+            payload = {**input_data, "unattended": True} if isinstance(input_data, dict) else input_data
+            engine.execute(payload)
             logger.info(f"ChatFlow测试异步任务完成: workflow_id={workflow_id}, node_id={node_id}, execution_id={execution_id}")
         except Exception as e:
             logger.exception(f"ChatFlow测试异步任务失败: workflow_id={workflow_id}, node_id={node_id}, execution_id={execution_id}, error={str(e)}")

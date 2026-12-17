@@ -1,21 +1,13 @@
 """LLM客户端工厂类,用于创建不同用途的LLM客户端"""
 
 import os
-from functools import cached_property
-from typing import Union
+from typing import Any
 
-import anthropic
-import httpx
-from langchain_anthropic import ChatAnthropic
-from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
-from openai import OpenAI, omit
+from openai import AsyncOpenAI, OpenAI, omit
 
 from apps.core.utils.ssrf_validator import SSRFValidator
 from apps.opspilot.metis.llm.chain.entity import BasicLLMRequest
-from apps.opspilot.metis.llm.common.anthropic_capabilities import build_anthropic_runtime_capabilities
-from apps.opspilot.metis.llm.common.anthropic_compatible_adapter import AnthropicCompatibleChatClient, normalize_anthropic_compatible_api_base
+from apps.opspilot.metis.llm.common.chat_message import ChatMessage
 from apps.opspilot.metis.llm.common.vendor_tls import sdk_http_options
 
 # Vendor test uses requests GET /models; chat uses the OpenAI Python SDK
@@ -33,27 +25,12 @@ _OPENAI_SDK_STAINLESS_HEADER_NAMES = (
 )
 
 
-def openai_compat_user_agent_headers() -> dict[str, str]:
-    """Public ChatOpenAI headers. Values must be str; langchain rejects omit."""
-    return {"User-Agent": _OPENAI_COMPAT_USER_AGENT}
-
-
 def openai_compat_sdk_headers() -> dict:
     """Native OpenAI() headers: curl UA and drop SDK fingerprint headers."""
     return {
         "User-Agent": _OPENAI_COMPAT_USER_AGENT,
         **{name: omit for name in _OPENAI_SDK_STAINLESS_HEADER_NAMES},
     }
-
-
-def _attach_openai_compat_sdk_headers(llm) -> None:
-    """ChatOpenAI cannot take omit in default_headers; patch the wrapped clients."""
-    headers = openai_compat_sdk_headers()
-    for attr in ("root_client", "root_async_client"):
-        client = getattr(llm, attr, None)
-        if client is None or not hasattr(client, "_custom_headers"):
-            continue
-        client._custom_headers = {**client._custom_headers, **headers}
 
 
 def _build_openai_thinking_extra_body(model: str, show_think: bool) -> dict:
@@ -268,17 +245,6 @@ def _apply_temperature(call_kwargs: dict, request: BasicLLMRequest) -> None:
         call_kwargs["temperature"] = temperature
 
 
-def _client_temperature_kwargs(request: BasicLLMRequest) -> dict:
-    """LangChain 构造参数：网关拒参时显式 ``temperature=None``。
-
-    ChatOpenAI.validate_temperature 在构造字典缺少 ``temperature`` 键时会给
-    o1 注入 ``1``，随后 ``_default_params`` 把 1 写进 HTTP body，网关仍可能
-    400。显式 None 使 ``"temperature" in values`` 为真，挡住该注入；None 再
-    被 ``exclude_if_none`` 真正 omit。Anthropic 路径默认已是 None，行为不变。
-    """
-    return {"temperature": _request_temperature(request)}
-
-
 def _is_unsupported_response_format_error(exc) -> bool:
     """Detect providers/gateways that reject OpenAI response_format."""
     text = str(exc or "").casefold()
@@ -294,16 +260,123 @@ def _is_unsupported_response_format_error(exc) -> bool:
     return any(needle in text for needle in needles)
 
 
-class _VendorTLSChatAnthropic(ChatAnthropic):
-    """ChatAnthropic builds its own cached SDK clients; customize both transports."""
+RETIRED_PROTOCOL_MESSAGE = "这个技能使用的模型协议已停止支持。请把供应商改成 OpenAI 协议后再试。"
 
-    @cached_property
-    def _client(self):
-        return anthropic.Client(**self._client_params, **sdk_http_options(True))
+_OPENAI_ROLES = {
+    "human": "user",
+    "user": "user",
+    "ai": "assistant",
+    "assistant": "assistant",
+    "AIMessageChunk": "assistant",
+    "system": "system",
+    "tool": "tool",
+}
 
-    @cached_property
-    def _async_client(self):
-        return anthropic.AsyncClient(**self._client_params, http_client=httpx.AsyncClient(verify=False))
+
+class RetiredProtocolError(RuntimeError):
+    """已保存的 Anthropic 协议。不创建客户端，也不改走 OpenAI。"""
+
+
+def _openai_messages(messages: list) -> list[dict[str, Any]]:
+    converted = []
+    for msg in messages or []:
+        if isinstance(msg, dict):
+            converted.append(msg)
+            continue
+        role = _OPENAI_ROLES.get(str(getattr(msg, "type", "") or ""), "user")
+        content = getattr(msg, "content", "")
+        if content is None:
+            content = ""
+        converted.append({"role": role, "content": content})
+    return converted
+
+
+def _reject_retired_protocol(request: BasicLLMRequest) -> None:
+    if getattr(request, "protocol_type", "") == "anthropic":
+        raise RetiredProtocolError(RETIRED_PROTOCOL_MESSAGE)
+
+
+class OpenAIChatClient:
+    """OpenAI 兼容聊天客户端。invoke 与 astream 都走官方 SDK。"""
+
+    def __init__(self, request: BasicLLMRequest, *, disable_stream: bool, timeout: float, max_retries: int | None) -> None:
+        self.request = request
+        self.model = request.model
+        self.model_name = request.model
+        self.temperature = _request_temperature(request)
+        self.disable_stream = disable_stream
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.callbacks = object()
+        self.openai_api_key = request.openai_api_key
+        self.openai_api_base = request.openai_api_base
+        show_think = bool((request.extra_config or {}).get("show_think", False))
+        self.extra_body = dict(_build_openai_thinking_extra_body(request.model, show_think))
+        if request.openai_api_base:
+            SSRFValidator.validate_llm_endpoint(request.openai_api_base)
+
+    def _sdk_kwargs(self) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {
+            "api_key": self.request.openai_api_key,
+            "timeout": self.timeout,
+            "default_headers": openai_compat_sdk_headers(),
+            **sdk_http_options(self.request.skip_ssl_verify),
+        }
+        if self.max_retries is not None:
+            kwargs["max_retries"] = self.max_retries
+        if self.request.openai_api_base:
+            kwargs["base_url"] = self.request.openai_api_base
+        return kwargs
+
+    def _call_kwargs(self, messages: list) -> dict[str, Any]:
+        call: dict[str, Any] = {
+            "model": self.request.model,
+            "messages": _openai_messages(messages),
+        }
+        if self.temperature is not None:
+            call["temperature"] = self.temperature
+        if self.request.max_output_tokens and self.request.max_output_tokens > 0:
+            call["max_tokens"] = self.request.max_output_tokens
+        if self.extra_body:
+            call["extra_body"] = self.extra_body
+        return call
+
+    def invoke(self, messages, config=None, **kwargs):
+        response = OpenAI(**self._sdk_kwargs()).chat.completions.create(**self._call_kwargs(messages))
+        choice = response.choices[0]
+        message = choice.message
+        text = _normalize_message_content(getattr(message, "content", None))
+        usage = _isolated_usage_dict(getattr(response, "usage", None))
+        return ChatMessage(
+            text,
+            role="ai",
+            response_metadata={
+                "finish_reason": str(getattr(choice, "finish_reason", "") or ""),
+                "token_usage": {
+                    "input_tokens": usage.get("prompt_tokens", 0),
+                    "output_tokens": usage.get("completion_tokens", 0),
+                    "prompt_tokens": usage.get("prompt_tokens", 0),
+                    "completion_tokens": usage.get("completion_tokens", 0),
+                },
+            },
+        )
+
+    async def astream(self, messages, config=None, **kwargs):
+        stream = await AsyncOpenAI(**self._sdk_kwargs()).chat.completions.create(**self._call_kwargs(messages), stream=True)
+        async for chunk in stream:
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue
+            choice = choices[0]
+            delta = getattr(choice, "delta", None)
+            content = getattr(delta, "content", None) if delta is not None else None
+            text = _normalize_message_content(content) if content else ""
+            metadata = {}
+            reason = getattr(choice, "finish_reason", None)
+            if reason:
+                metadata["finish_reason"] = str(reason)
+            if text or metadata:
+                yield ChatMessage(text, role="ai", response_metadata=metadata)
 
 
 class LLMClientFactory:
@@ -329,164 +402,31 @@ class LLMClientFactory:
         return max(resolved_timeout, 1.0)
 
     @staticmethod
-    def create_client(request: BasicLLMRequest, disable_stream=False, isolated=False, timeout=None, max_retries=None) -> BaseChatModel:
-        """
-        创建LLM客户端
-
-        Args:
-            request: LLM请求对象
-            disable_stream: 是否禁用流式输出
-            isolated: 是否创建独立客户端(不被LangGraph跟踪),用于内部调用如问题改写
-            timeout: 可选，单次 LLM 调用超时（秒）；不传时使用 LLM_INVOKE_TIMEOUT，默认 300 秒
-            max_retries: 可选，HTTP 重试次数；不传时沿用各 SDK 默认
-
-        Returns:
-            BaseChatModel客户端实例 (ChatOpenAI 或 ChatAnthropic)
-        """
-        timeout = LLMClientFactory._resolve_timeout(request, timeout=timeout)
-        capabilities = build_anthropic_runtime_capabilities(
-            getattr(request, "vendor_type", ""),
-            request.protocol_type,
-        )
-        if capabilities.use_anthropic_compatible_adapter:
-            llm = LLMClientFactory._create_anthropic_compatible_client(request, disable_stream, timeout)
-        elif request.protocol_type == "anthropic":
-            llm = LLMClientFactory._create_anthropic_client(request, disable_stream, timeout, max_retries=max_retries)
-        else:
-            llm = LLMClientFactory._create_openai_client(request, disable_stream, timeout, max_retries=max_retries)
-
-        # 如果需要隔离,则禁用callbacks以避免被LangGraph捕获
+    def create_client(request: BasicLLMRequest, disable_stream=False, isolated=False, timeout=None, max_retries=None) -> OpenAIChatClient:
+        """创建 OpenAI 兼容客户端。Anthropic 协议直接拒绝，不改走 OpenAI。"""
+        _reject_retired_protocol(request)
+        llm = LLMClientFactory._create_openai_client(request, disable_stream, timeout, max_retries=max_retries)
         if isolated:
             llm.callbacks = None
-
         return llm
 
     @staticmethod
-    def _create_openai_client(request: BasicLLMRequest, disable_stream: bool, timeout: int = None, max_retries: int | None = None) -> ChatOpenAI:
-        """创建 OpenAI 兼容客户端"""
-        # SSRF 防护：验证 API base URL（宽松模式，允许内网 LLM 服务）
-        base_url = request.openai_api_base
-        if base_url:
-            SSRFValidator.validate_llm_endpoint(base_url)
-
-        resolved_timeout = LLMClientFactory._resolve_timeout(request, timeout=timeout)
-        retry_kwargs = {} if max_retries is None else {"max_retries": max_retries}
-        # LangChain 会按地址和超时缓存 AsyncClient。飞书、企微长连接每轮 asyncio.run，
-        # 企微应用和钉钉每轮也关掉新建的循环。下一轮用缓存客户端关闭旧连接，请求在拨号前失败。
-        async_client_kwargs = {"timeout": resolved_timeout}
-        if request.skip_ssl_verify:
-            async_client_kwargs["verify"] = False
-        llm = ChatOpenAI(
-            model=request.model,
-            base_url=base_url,
-            api_key=request.openai_api_key,
-            max_tokens=request.max_output_tokens or None,
-            disable_streaming=disable_stream,
-            timeout=resolved_timeout,
-            default_headers=openai_compat_user_agent_headers(),
-            **sdk_http_options(request.skip_ssl_verify),
-            http_async_client=httpx.AsyncClient(**async_client_kwargs),
-            **retry_kwargs,
-            **_client_temperature_kwargs(request),
-        )
-        _attach_openai_compat_sdk_headers(llm)
-
-        if llm.extra_body is None:
-            llm.extra_body = {}
-
-        show_think = bool((request.extra_config or {}).get("show_think", False))
-        llm.extra_body.update(_build_openai_thinking_extra_body(request.model, show_think))
-
-        return llm
-
-    @staticmethod
-    def _create_anthropic_client(
+    def _create_openai_client(
         request: BasicLLMRequest, disable_stream: bool, timeout: int = None, max_retries: int | None = None
-    ) -> ChatAnthropic:
-        """创建 Anthropic 客户端"""
-        # Anthropic API base URL 处理
-        base_url = request.openai_api_base
-        if not base_url or base_url == "https://api.openai.com":
-            base_url = "https://api.anthropic.com"
-
-        # SSRF 防护：验证 API base URL（宽松模式，允许内网 LLM 服务）
-        SSRFValidator.validate_llm_endpoint(base_url)
-
-        # 处理 thinking 模式
-        show_think = bool((request.extra_config or {}).get("show_think", False))
-        model_kwargs = {}
-
-        # DeepSeek Anthropic API 使用与 OpenAI 相同的 thinking 参数格式
-        model_lower = request.model.lower()
-        if "deepseek" in model_lower:
-            thinking_type = "enabled" if show_think else "disabled"
-            model_kwargs["thinking"] = {"type": thinking_type}
-
-        client_class = _VendorTLSChatAnthropic if request.skip_ssl_verify else ChatAnthropic
-        retry_kwargs = {} if max_retries is None else {"max_retries": max_retries}
-        llm = client_class(
-            model=request.model,
-            anthropic_api_url=base_url,
-            api_key=request.openai_api_key,
-            max_tokens=request.max_output_tokens or 4096,
-            disable_streaming=disable_stream,
+    ) -> OpenAIChatClient:
+        """创建 OpenAI 兼容客户端。"""
+        return OpenAIChatClient(
+            request,
+            disable_stream=disable_stream,
             timeout=LLMClientFactory._resolve_timeout(request, timeout=timeout),
-            model_kwargs=model_kwargs,
-            **retry_kwargs,
-            **_client_temperature_kwargs(request),
-        )
-
-        return llm
-
-    @staticmethod
-    def _create_anthropic_compatible_client(request: BasicLLMRequest, disable_stream: bool, timeout: int = None) -> AnthropicCompatibleChatClient:
-        """Create a thin runtime client for Anthropic-compatible vendors."""
-        capabilities = build_anthropic_runtime_capabilities(
-            getattr(request, "vendor_type", ""),
-            request.protocol_type,
-        )
-        base_url = request.openai_api_base
-        if capabilities.requires_normalized_base_url:
-            base_url = normalize_anthropic_compatible_api_base(
-                base_url,
-                getattr(request, "vendor_type", ""),
-            )
-        elif not base_url or base_url == "https://api.openai.com":
-            base_url = "https://api.anthropic.com"
-
-        SSRFValidator.validate_llm_endpoint(base_url)
-
-        show_think = bool((request.extra_config or {}).get("show_think", False))
-
-        return AnthropicCompatibleChatClient(
-            model=request.model,
-            api_key=request.openai_api_key,
-            api_base=base_url,
-            max_tokens=request.max_output_tokens or 4096,
-            disable_streaming=disable_stream,
-            timeout=LLMClientFactory._resolve_timeout(request, timeout=timeout),
-            vendor_type=getattr(request, "vendor_type", ""),
-            thinking_enabled=show_think,
-            skip_ssl_verify=request.skip_ssl_verify,
-            **_client_temperature_kwargs(request),
+            max_retries=max_retries,
         )
 
     @staticmethod
-    def create_isolated_client(request: BasicLLMRequest) -> Union[OpenAI, anthropic.Anthropic]:
-        """
-        创建独立的原生客户端,完全绕过LangChain/LangGraph追踪
-        适用于内部调用场景,如问题改写、知识路由等
-
-        Args:
-            request: LLM请求对象
-
-        Returns:
-            原生客户端实例 (OpenAI 或 Anthropic)
-        """
-        if request.protocol_type == "anthropic":
-            return LLMClientFactory._create_isolated_anthropic_client(request)
-        else:
-            return LLMClientFactory._create_isolated_openai_client(request)
+    def create_isolated_client(request: BasicLLMRequest) -> OpenAI:
+        """创建独立的 OpenAI 客户端。Anthropic 协议直接拒绝。"""
+        _reject_retired_protocol(request)
+        return LLMClientFactory._create_isolated_openai_client(request)
 
     @staticmethod
     def _create_isolated_openai_client(request: BasicLLMRequest) -> OpenAI:
@@ -503,70 +443,18 @@ class LLMClientFactory:
         return OpenAI(**kwargs, **sdk_http_options(request.skip_ssl_verify))
 
     @staticmethod
-    def _create_isolated_anthropic_client(request: BasicLLMRequest) -> anthropic.Anthropic:
-        """创建独立的原生 Anthropic 客户端"""
-        capabilities = build_anthropic_runtime_capabilities(
-            getattr(request, "vendor_type", ""),
-            request.protocol_type,
-        )
-        base_url = request.openai_api_base
-        if capabilities.requires_normalized_base_url:
-            base_url = normalize_anthropic_compatible_api_base(
-                base_url,
-                getattr(request, "vendor_type", ""),
-            )
-        elif not base_url or base_url == "https://api.openai.com":
-            base_url = "https://api.anthropic.com"
-
-        # SSRF 防护：验证 API base URL（宽松模式，允许内网 LLM 服务）
-        SSRFValidator.validate_llm_endpoint(base_url)
-
-        return anthropic.Anthropic(
-            **sdk_http_options(request.skip_ssl_verify),
-            api_key=request.openai_api_key,
-            base_url=base_url,
-            timeout=LLMClientFactory._resolve_timeout(request),
-        )
-
-    @staticmethod
     def invoke_isolated(request: BasicLLMRequest, messages: list) -> str:
-        """
-        使用独立客户端调用LLM,不会被LangGraph捕获
-
-        Args:
-            request: LLM请求对象
-            messages: 消息列表,格式为 [HumanMessage(...)] 或 [{"role": "user", "content": "..."}]
-
-        Returns:
-            LLM响应内容字符串
-        """
-        if request.protocol_type == "anthropic":
-            return LLMClientFactory._invoke_isolated_anthropic(request, messages)
-        else:
-            return LLMClientFactory._invoke_isolated_openai(request, messages)
+        """使用独立 OpenAI 客户端调用。Anthropic 协议直接拒绝。"""
+        _reject_retired_protocol(request)
+        return LLMClientFactory._invoke_isolated_openai(request, messages)
 
     @staticmethod
     def _invoke_isolated_openai(request: BasicLLMRequest, messages: list) -> str:
         """使用独立 OpenAI 客户端调用"""
         client = LLMClientFactory._create_isolated_openai_client(request)
-
-        # 转换消息格式
-        openai_messages = []
-        for msg in messages:
-            if isinstance(msg, HumanMessage):
-                openai_messages.append({"role": "user", "content": msg.content})
-            elif isinstance(msg, dict):
-                openai_messages.append(msg)
-            else:
-                # 尝试获取消息类型和内容
-                role = getattr(msg, "type", "user")
-                content = getattr(msg, "content", str(msg))
-                openai_messages.append({"role": role, "content": content})
-
-        # 准备调用参数；固定值模型省略 temperature，避免网关 400。
         call_kwargs = {
             "model": request.model,
-            "messages": openai_messages,
+            "messages": _openai_messages(messages),
         }
         _apply_temperature(call_kwargs, request)
         if request.max_output_tokens > 0:
@@ -609,87 +497,14 @@ class LLMClientFactory:
         return text
 
     @staticmethod
-    def _invoke_isolated_anthropic(request: BasicLLMRequest, messages: list) -> str:
-        """使用独立 Anthropic 客户端调用"""
-        client = LLMClientFactory._create_isolated_anthropic_client(request)
-
-        # 转换消息格式 - Anthropic 格式与 OpenAI 类似但有细微差别
-        anthropic_messages = []
-        system_message = None
-
-        for msg in messages:
-            if isinstance(msg, HumanMessage):
-                anthropic_messages.append({"role": "user", "content": msg.content})
-            elif isinstance(msg, dict):
-                # Anthropic 的 system 消息需要单独处理
-                if msg.get("role") == "system":
-                    system_message = msg.get("content", "")
-                else:
-                    anthropic_messages.append(msg)
-            else:
-                role = getattr(msg, "type", "user")
-                content = getattr(msg, "content", str(msg))
-                if role == "system":
-                    system_message = content
-                else:
-                    mapped_role = "assistant" if role in {"assistant", "ai"} else "user"
-                    anthropic_messages.append({"role": mapped_role, "content": content})
-
-        # 准备调用参数
-        call_kwargs = {
-            "model": request.model,
-            "messages": anthropic_messages,
-            "max_tokens": request.max_output_tokens or 4096,  # Anthropic 要求必须指定 max_tokens
-        }
-        _apply_temperature(call_kwargs, request)
-
-        if system_message:
-            call_kwargs["system"] = system_message
-
-        # 直接调用原生 Anthropic API
-        response = client.messages.create(**call_kwargs)
-        usage = getattr(response, "usage", None)
-        finish_reason = str(getattr(response, "stop_reason", "") or "")
-        request.extra_config = {
-            **(request.extra_config or {}),
-            "_isolated_finish_reason": finish_reason,
-            "_isolated_output_truncated": finish_reason.casefold() in {"length", "max_tokens", "max_output_tokens", "token_limit"},
-        }
-        if usage is not None:
-            request.extra_config = {
-                **(request.extra_config or {}),
-                "_isolated_usage": {
-                    "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-                    "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-                },
-            }
-        return _normalize_message_content(response.content)
-
-    @staticmethod
     def stream_isolated(request: BasicLLMRequest, messages: list):
-        """Yield text deltas from an isolated streaming LLM call.
-
-        Finish / truncation flags are written onto ``request.extra_config`` when the
-        stream completes (same keys as ``invoke_isolated``).
-        """
-        if request.protocol_type == "anthropic":
-            yield from LLMClientFactory._stream_isolated_anthropic(request, messages)
-        else:
-            yield from LLMClientFactory._stream_isolated_openai(request, messages)
+        """Yield text deltas from an isolated OpenAI stream. Anthropic 协议直接拒绝。"""
+        _reject_retired_protocol(request)
+        yield from LLMClientFactory._stream_isolated_openai(request, messages)
 
     @staticmethod
     def _normalize_openai_messages(messages: list) -> list:
-        openai_messages = []
-        for msg in messages:
-            if isinstance(msg, HumanMessage):
-                openai_messages.append({"role": "user", "content": msg.content})
-            elif isinstance(msg, dict):
-                openai_messages.append(msg)
-            else:
-                role = getattr(msg, "type", "user")
-                content = getattr(msg, "content", str(msg))
-                openai_messages.append({"role": role, "content": content})
-        return openai_messages
+        return _openai_messages(messages)
 
     @staticmethod
     def _stream_isolated_openai(request: BasicLLMRequest, messages: list):
@@ -749,60 +564,5 @@ class LLMClientFactory:
                 "_isolated_usage": {
                     "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
                     "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
-                },
-            }
-
-    @staticmethod
-    def _stream_isolated_anthropic(request: BasicLLMRequest, messages: list):
-        client = LLMClientFactory._create_isolated_anthropic_client(request)
-        anthropic_messages = []
-        system_message = None
-        for msg in messages:
-            if isinstance(msg, HumanMessage):
-                anthropic_messages.append({"role": "user", "content": msg.content})
-            elif isinstance(msg, dict):
-                if msg.get("role") == "system":
-                    system_message = msg.get("content", "")
-                else:
-                    anthropic_messages.append(msg)
-            else:
-                role = getattr(msg, "type", "user")
-                content = getattr(msg, "content", str(msg))
-                if role == "system":
-                    system_message = content
-                else:
-                    mapped_role = "assistant" if role in {"assistant", "ai"} else "user"
-                    anthropic_messages.append({"role": mapped_role, "content": content})
-
-        call_kwargs = {
-            "model": request.model,
-            "messages": anthropic_messages,
-            "max_tokens": request.max_output_tokens or 4096,
-        }
-        _apply_temperature(call_kwargs, request)
-        if system_message:
-            call_kwargs["system"] = system_message
-
-        finish_reason = ""
-        usage = None
-        with client.messages.stream(**call_kwargs) as stream:
-            for text in stream.text_stream:
-                if text:
-                    yield text
-            final = stream.get_final_message()
-            finish_reason = str(getattr(final, "stop_reason", "") or "")
-            usage = getattr(final, "usage", None)
-
-        request.extra_config = {
-            **(request.extra_config or {}),
-            "_isolated_finish_reason": finish_reason,
-            "_isolated_output_truncated": finish_reason.casefold() in {"length", "max_tokens", "max_output_tokens", "token_limit"},
-        }
-        if usage is not None:
-            request.extra_config = {
-                **(request.extra_config or {}),
-                "_isolated_usage": {
-                    "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-                    "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
                 },
             }

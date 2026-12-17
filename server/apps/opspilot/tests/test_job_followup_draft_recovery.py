@@ -5,11 +5,11 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
-from langchain.agents.middleware import ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.runnables.config import var_child_runnable_config
 from pydantic import ValidationError
 
+from apps.opspilot.metis.llm.chain.nested_stream import var_child_runnable_config
+from apps.opspilot.metis.llm.common.agent_hooks import ModelResponse
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from apps.opspilot.metis.llm.middleware.job_confirmation import JOB_TOOL, ToolCallReplayMiddleware
 from apps.opspilot.metis.llm.tools.job_mgmt.tools import job_mgmt_run_custom
 from apps.opspilot.tests.test_job_followup_semantics import probe_receipt

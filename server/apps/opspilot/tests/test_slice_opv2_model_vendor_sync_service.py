@@ -242,9 +242,10 @@ class TestSyncVendorModels:
         assert result["llm_models"]["updated"] == 0
 
     def test_deepseek_anthropic协议转换api_base(self, mocker):
-        v = self._vendor(vendor_type="deepseek", protocol_type="anthropic")
-        v.api_base = "https://api.deepseek.com/anthropic"
-        v.save()
+        v = self._vendor(vendor_type="deepseek")
+        # 模拟升级前已经留在库里的 Anthropic 协议行，保存路径不会改写它。
+        ModelVendor.objects.filter(pk=v.pk).update(protocol_type="anthropic", api_base="https://api.deepseek.com/anthropic")
+        v.refresh_from_db()
         resp = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"data": []})
         getter = mocker.patch(
             "apps.opspilot.services.model_vendor_sync_service.safe_get_llm_endpoint",

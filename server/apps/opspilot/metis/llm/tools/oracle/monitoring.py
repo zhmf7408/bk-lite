@@ -1,20 +1,11 @@
 """Oracle运行监控工具集"""
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 import oracledb
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
-from apps.opspilot.metis.llm.tools.oracle.connection import (
-    build_oracle_normalized_from_runnable,
-    get_oracle_connection_from_item,
-)
-from apps.opspilot.metis.llm.tools.oracle.utils import (
-    calculate_percentage,
-    execute_readonly_query,
-    format_size,
-    safe_json_dumps,
-)
+from apps.opspilot.metis.llm.tools.oracle.connection import build_oracle_normalized_from_runnable, get_oracle_connection_from_item
+from apps.opspilot.metis.llm.tools.oracle.utils import calculate_percentage, execute_readonly_query, format_size, safe_json_dumps
 
 
 @tool()
@@ -93,11 +84,7 @@ def get_table_metrics(
                 WHERE SEGMENT_NAME = :1 AND OWNER = :2
             """
             size_rows = execute_readonly_query(conn, size_query, (upper_table, owner))
-            table_size = (
-                int(size_rows[0].get("TABLE_SIZE") or 0)
-                if size_rows
-                else 0
-            )
+            table_size = int(size_rows[0].get("TABLE_SIZE") or 0) if size_rows else 0
 
             # 获取表基本信息
             info_query = """

@@ -3,8 +3,7 @@
 import hashlib
 import json
 
-from langchain_core.messages import AIMessage, ToolMessage
-
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
 from apps.opspilot.metis.llm.common.tool_failure import is_missing_tool_params_failure, is_non_replanable_tool_failure, is_tool_result_failure
 
 

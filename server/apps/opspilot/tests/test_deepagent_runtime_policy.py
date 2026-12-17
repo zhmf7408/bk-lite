@@ -6,13 +6,13 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from langchain.agents.middleware import ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.tools import StructuredTool
 
 from apps.core.logger import SafeLogException, opspilot_logger
 from apps.opspilot.metis.llm.agent.tool_execution_planner import CompletedExecutionStep, ToolExecutionPlanner
+from apps.opspilot.metis.llm.common.agent_hooks import ModelRequest, ModelResponse
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
+from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 from apps.opspilot.metis.llm.middleware.token_usage import TokenUsageTrackingMiddleware
 from apps.opspilot.metis.llm.middleware.tool_runtime import SkillExecutionGuardMiddleware, ToolVisibilityMiddleware
 
@@ -518,10 +518,8 @@ def test_planned_execution_token_budget_warns_and_stops():
 
 
 def test_planned_execution_continues_tool_calls_past_retired_model_call_limit(monkeypatch):
-    from langchain.agents import create_agent
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-
     from apps.opspilot.metis.llm.chain.deepagent_assembly import DeepAgentAssemblyMixin
+    from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel, create_agent
 
     class Model(FakeMessagesListChatModel):
         def bind_tools(self, tools, **kwargs):
@@ -935,7 +933,7 @@ async def test_planner_catalog_prepends_monitor_capability_hint():
     assert "list_object_metrics 与 query_metric_data 必须同一步" in prompt
     assert "不要改成类别词" in prompt
     assert "目录里没有的指标名" in prompt
-    assert "空矩阵" in prompt
+    assert "才是没有数据" in prompt
     assert "禁止用实例名" in prompt or "禁止用 name" in prompt
     assert "也可传入" not in prompt
     assert "联动规则" not in prompt
@@ -1692,9 +1690,8 @@ def test_classify_tool_failure_kind_separates_auth_from_retryable():
 
 
 def test_missing_query_params_ask_user_instead_of_cli_fallback():
-    from langchain_core.messages import AIMessage, ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import is_missing_tool_params_failure
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
     from apps.opspilot.metis.llm.common.tool_failure import (
         MISSING_PARAMS_CHOICE_HINT,
         is_substitute_plan_message,
@@ -1763,9 +1760,8 @@ def test_resolve_planned_execution_compact_limits_scales_with_working_budget():
 
 
 def test_compact_planned_execution_messages_truncates_tool_and_ai_text():
-    from langchain_core.messages import AIMessage, ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+    from apps.opspilot.metis.llm.common.chat_message import AIMessage, ToolMessage
     from apps.opspilot.metis.llm.common.tool_input import tool_input_request, user_input_artifact
     from apps.opspilot.utils.pending_question import TERMINAL_CHOICE_METADATA, messages_include_terminal_choice
 
@@ -1785,9 +1781,8 @@ def test_compact_planned_execution_messages_truncates_tool_and_ai_text():
 
 
 def test_compact_pod_logs_keeps_tail_error_and_forbids_retry():
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     body = ("INFO heartbeat " + ("x" * 40) + "\n") * 80 + "ERROR boom RESOURCE_DOES_NOT_EXIST"
     out = compact_planned_execution_messages(
@@ -1805,9 +1800,8 @@ def test_compact_pod_logs_keeps_tail_error_and_forbids_retry():
 def test_compact_pod_restart_evidence_keeps_previous_tail():
     import json
 
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     payload = {
         "pod_name": "px",
@@ -1836,9 +1830,8 @@ def test_compact_execute_skill_json_keeps_all_entries_under_budget():
     """AD 列举结果被 1500 字预算压缩后仍应保留全部 sAMAccountName。"""
     import json
 
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     entries = []
     for index in range(10):
@@ -1888,9 +1881,8 @@ def test_compact_analyze_deployment_keeps_parseable_issues_detail_under_budget()
     """60 对象分析结果被模型侧压缩后仍须可 JSON 解析，且保留 issues_detail。"""
     import json
 
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     issues_detail = [
         {
@@ -2316,13 +2308,12 @@ def test_drop_k8s_followup_steps_after_unresolved_target():
 
 
 def test_drop_alternative_inventory_followups_skips_monitor_after_cmdb_hit():
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import (
         ToolExecutionStep,
         drop_alternative_inventory_followups,
         step_has_host_inventory_data,
     )
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     cmdb_hit = [
         ToolMessage(
@@ -2361,9 +2352,8 @@ def test_drop_alternative_inventory_followups_skips_monitor_after_cmdb_hit():
 
 
 def test_drop_alternative_inventory_followups_keeps_metric_chain():
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import ToolExecutionStep, drop_alternative_inventory_followups
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
 
     cmdb_hit = [
         ToolMessage(
@@ -2524,9 +2514,8 @@ async def test_empty_plan_names_skill_forces_runtime():
 
 
 def test_attachment_step_produced_file_requires_download_url():
-    from langchain_core.messages import ToolMessage
-
     from apps.opspilot.metis.llm.agent.tool_execution_planner import attachment_step_produced_file
+    from apps.opspilot.metis.llm.common.chat_message import ToolMessage
     from apps.opspilot.metis.llm.tools.resident_builtins import looks_like_attachment_file_task
 
     prose = [AIMessage(content="已完成 v1.1 重新生成：主机磁盘资源_v1.1.docx")]

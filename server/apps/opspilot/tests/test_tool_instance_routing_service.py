@@ -6,7 +6,8 @@ from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
-from langchain_core.tools import StructuredTool
+
+from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 
 pytestmark = pytest.mark.unit
 ROOT = "apps.opspilot.metis.llm.tools"
@@ -46,7 +47,7 @@ def load_category(category):
 
 
 def tool_arguments(tool):
-    schema = tool.get_input_schema().model_json_schema()
+    schema = tool.args_schema.model_json_schema()
     arguments = {}
     for name in schema.get("required", []):
         if name == "config":

@@ -1,10 +1,9 @@
 from typing import List, Optional
 
 import numpy as np
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 from redis.exceptions import RedisError
 
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.common.credentials import execute_with_credentials
 from apps.opspilot.metis.llm.tools.redis.connection import (
     build_redis_normalized_from_runnable,
@@ -56,9 +55,7 @@ def redis_hgetall(name: str, instance_name: Optional[str] = None, instance_id: O
 
 
 @tool()
-def redis_hget(
-    name: str, key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_hget(name: str, key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """读取 Redis hash 指定字段的值。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -73,9 +70,7 @@ def redis_hget(
 
 
 @tool()
-def redis_hdel(
-    name: str, key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_hdel(name: str, key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """删除 Redis hash 指定字段。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 
@@ -90,9 +85,7 @@ def redis_hdel(
 
 
 @tool()
-def redis_hexists(
-    name: str, key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None
-):
+def redis_hexists(name: str, key: str, instance_name: Optional[str] = None, instance_id: Optional[str] = None, config: RunnableConfig = None):
     """检查 Redis hash 中字段是否存在。"""
     normalized = build_redis_normalized_from_runnable(config, instance_name, instance_id)
 

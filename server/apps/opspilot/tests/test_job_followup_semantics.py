@@ -1,8 +1,8 @@
 import json
 
 import pytest
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
+from apps.opspilot.metis.llm.common.chat_message import HumanMessage, SystemMessage, ToolMessage
 from apps.opspilot.metis.llm.middleware.job_confirmation import JOB_TOOL, review_job_followup
 
 

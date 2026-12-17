@@ -6,10 +6,8 @@ import os
 import re
 from typing import Any, Literal
 
-from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import AgentState, hook_config
-from langchain_core.messages import AIMessage, HumanMessage
-
+from apps.opspilot.metis.llm.common.agent_hooks import AgentMiddleware, AgentState, hook_config
+from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
 from apps.opspilot.metis.llm.middleware.terminal_user_choice import finalize_user_choice
 from apps.opspilot.utils.pending_question import KIND_LIMIT_CONTINUE

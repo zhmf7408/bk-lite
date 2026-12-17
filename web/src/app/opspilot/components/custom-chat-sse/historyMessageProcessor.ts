@@ -495,7 +495,9 @@ const buildFromEvents = (events: any[], finalize = true) => {
           currentText = '';
         }
         const errorMessage =
-        msg.message || getOpspilotTranslate()('chat.historyError', '执行过程中发生错误');
+          msg.message ||
+          msg.error ||
+          getOpspilotTranslate()('chat.historyError', '执行过程中发生错误');
         const errorHtml = renderErrorMessage(
           errorMessage,
           msg.type === 'RUN_ERROR' ? 'run_error' : 'error',
@@ -669,6 +671,26 @@ const buildFromEvents = (events: any[], finalize = true) => {
     })) : undefined
   };
 };
+
+const ERROR_CARD_RE = /<div style="margin: 4px 0;[\s\S]*?<pre\b[^>]*>([\s\S]*?)<\/pre>\s*<\/div>/g;
+
+function decodeHistoryEntities(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/** 下一轮只带可见句子。错误卡片和页面占位不进模型。 */
+export function modelHistoryText(content: string): string {
+  if (!content) return content;
+  const text = content.includes('<pre')
+    ? content.replace(ERROR_CARD_RE, (_all, inner: string) => decodeHistoryEntities(inner))
+    : content;
+  return text.replace(/\n*<!--(?:CONFIG_DIFF|CONFIG_ANALYSIS|USER_CHOICE):[^>]*-->/g, '');
+}
 
 /**
  * 处理历史消息中的 bot 内容

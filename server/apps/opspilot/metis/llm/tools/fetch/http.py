@@ -8,10 +8,9 @@ BL-NEW-003：本模块原先直接用 requests.* 且 allow_redirects=True，只�
 from typing import Any, Dict, Optional, Union
 
 import requests
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
 from apps.core.utils.safe_requests import safe_delete, safe_get, safe_patch, safe_post, safe_put
+from apps.opspilot.metis.llm.common.tool_shell import RunnableConfig, tool
 from apps.opspilot.metis.llm.tools.fetch.utils import (
     format_error_response,
     parse_content_type_encoding,
