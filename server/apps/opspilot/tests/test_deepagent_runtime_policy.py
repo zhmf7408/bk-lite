@@ -3,18 +3,25 @@ import json
 import logging
 import traceback
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from apps.core.logger import SafeLogException, opspilot_logger
 from apps.opspilot.metis.llm.agent.tool_execution_planner import CompletedExecutionStep, ToolExecutionPlanner
-from apps.opspilot.metis.llm.common.agent_hooks import ModelRequest, ModelResponse
+from apps.opspilot.metis.llm.chain import node as planned_node
+from apps.opspilot.metis.llm.chain.deepagent_assembly import DeepAgentAssemblyMixin
+from apps.opspilot.metis.llm.chain.node import PLANNED_EXECUTION_RECURSION_LIMIT
+from apps.opspilot.metis.llm.chain.planned_agent import create_planned_agent
+from apps.opspilot.metis.llm.common.agent_hooks import FakeMessagesListChatModel, ModelRequest, ModelResponse
 from apps.opspilot.metis.llm.common.chat_message import AIMessage, HumanMessage, ToolMessage
 from apps.opspilot.metis.llm.common.token_usage import TokenUsageAccumulator
 from apps.opspilot.metis.llm.common.tool_shell import StructuredTool
 from apps.opspilot.metis.llm.middleware.token_usage import TokenUsageTrackingMiddleware
-from apps.opspilot.metis.llm.middleware.tool_runtime import SkillExecutionGuardMiddleware, ToolVisibilityMiddleware
+from apps.opspilot.metis.llm.middleware.tool_runtime import AttachmentStepFinishMiddleware, SkillExecutionGuardMiddleware, ToolVisibilityMiddleware
+from apps.opspilot.services.python_sandbox.result_backend import build_result_backend
+from apps.opspilot.services.python_sandbox.runtime import PythonSandbox
 
 _TOOL_SECRET_SENTINEL = "kubeconfig-hunter2-not-for-logs"
 
@@ -549,6 +556,55 @@ def test_planned_execution_continues_tool_calls_past_retired_model_call_limit(mo
     assert messages[-1].content == "已汇总查询结果"
 
 
+def test_planned_step_finishes_more_than_twelve_tool_rounds():
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    def query_evidence(index: int) -> str:
+        return f"evidence-{index}"
+
+    tool = StructuredTool.from_function(func=query_evidence, name="query_evidence", description="query_evidence")
+    calls = [AIMessage(content="", tool_calls=[{"name": tool.name, "args": {"index": index}, "id": str(index)}]) for index in range(20)]
+    model = Model(responses=[*calls, AIMessage(content="已汇总查询结果")])
+    node = SimpleNamespace(get_llm_client=lambda *args, **kwargs: model)
+    visible, hidden = DeepAgentAssemblyMixin._build_planned_execution_tool_visibility(
+        skill_sources=[],
+        skills_only_plan=False,
+        registered_tools=[tool],
+    )
+    middleware, _, _, _ = DeepAgentAssemblyMixin._build_planned_execution_runtime_middleware(
+        node,
+        registered_tools=[tool],
+        active_tools=[tool],
+        always_visible=visible,
+        hidden_tools=hidden,
+        skills_only_plan=False,
+        graph_request=SimpleNamespace(extra_config={}, max_tokens_budget=0, soft_budget_ratio=0.8),
+        token_usage_accumulator=TokenUsageAccumulator(),
+    )
+    middleware.insert(0, AttachmentStepFinishMiddleware())
+    sandbox = PythonSandbox()
+    try:
+        agent = create_planned_agent(
+            model=model,
+            tools=[tool],
+            backend=build_result_backend(sandbox),
+            middleware=middleware,
+        )
+        messages = agent.invoke(
+            {"messages": [HumanMessage(content="逐项核对证据并汇总")]},
+            config={"recursion_limit": PLANNED_EXECUTION_RECURSION_LIMIT},
+        )["messages"]
+    finally:
+        sandbox.close()
+
+    assert [message.tool_call_id for message in messages if isinstance(message, ToolMessage)] == [str(index) for index in range(20)]
+    assert messages[-1].content == "已汇总查询结果"
+    source = Path(planned_node.__file__).read_text(encoding="utf-8")
+    assert '"recursion_limit": PPT_AUTHORING_RECURSION_LIMIT if ppt_authoring else PLANNED_EXECUTION_RECURSION_LIMIT' in source
+
+
 @pytest.mark.asyncio
 async def test_planner_uses_compact_catalog_and_normalizes_tool_plan():
     long_description = "诊断 Pod 故障。" + "不要把这段完整说明发给规划模型。" * 100
@@ -919,22 +975,12 @@ async def test_planner_catalog_prepends_monitor_capability_hint():
     assert "能力导读" in prompt
     assert "CPU使用率" in prompt
     assert "禁止返回空 steps" in prompt
-    assert "monitor_list_objects→monitor_list_object_instances" in prompt
-    assert "必须规划对应 monitor_* 步骤" in prompt
+    assert "先 GET system-mgmt/openapi-catalog" in prompt
+    assert "必须规划 openapi_http" in prompt
     assert "禁止因已有页面快照返回空 steps" in prompt
-    assert "禁止猜测或递增数字" in prompt
-    assert "禁止截断后按台循环" in prompt
-    assert "request_user_choice" in prompt
-    assert "已声明" in prompt
-    assert "空列表不要当最终结论或换 ID 重试，必须 request_user_choice" not in prompt
-    assert "已声明则把空列表当该类型下无匹配" in prompt
-    assert "禁止根据名称形态" in prompt
-    assert "K8s Pod" in prompt
-    assert "list_object_metrics 与 query_metric_data 必须同一步" in prompt
-    assert "不要改成类别词" in prompt
-    assert "目录里没有的指标名" in prompt
-    assert "才是没有数据" in prompt
-    assert "禁止用实例名" in prompt or "禁止用 name" in prompt
+    assert "GET monitor/hosts/top" in prompt
+    assert "instance_id 和 instance_ids 不能同时出现" in prompt
+    assert "monitor_list_objects→monitor_list_object_instances" not in prompt
     assert "也可传入" not in prompt
     assert "联动规则" not in prompt
 
@@ -986,6 +1032,32 @@ def test_is_alerts_center_query_splits_monitor_policy_alerts():
     assert is_alerts_center_query("监控侧活跃告警跟告警中心是不是一回事") is False
     assert is_alerts_center_query("检查主机 boxxxxx 的CPU使用率") is False
     assert is_alerts_center_query("定位 Pod 告警") is False
+
+
+def test_rewrite_catalog_only_last_step_uses_plan_goal():
+    from apps.opspilot.metis.llm.agent.tool_execution_planner import ToolExecutionPlan, ToolExecutionStep, rewrite_catalog_only_last_step
+
+    plan = ToolExecutionPlan(
+        goal="排查下单失败的原因，定位相关告警、日志与主机监控异常",
+        steps=[
+            ToolExecutionStep(
+                objective="获取当前时间以界定排查时间窗口，并拉取 OpenAPI 目录确定可用查询接口",
+                tools=["get_current_time", "openapi_http"],
+            )
+        ],
+    )
+    fixed = rewrite_catalog_only_last_step(plan, user_message="顾客说下不了单，你帮我看看是什么问题")
+    assert fixed.steps[0].objective == plan.goal
+    assert fixed.steps[0].tools == ["get_current_time", "openapi_http"]
+
+    catalog_question = rewrite_catalog_only_last_step(plan, user_message="系统有哪些可调用的接口")
+    assert catalog_question.steps[0].objective == plan.steps[0].objective
+
+    business = ToolExecutionPlan(
+        goal="查未关闭告警",
+        steps=[ToolExecutionStep(objective="查询未关闭告警并按主机汇总", tools=["openapi_http"])],
+    )
+    assert rewrite_catalog_only_last_step(business, user_message="现在还有没有没关的告警").steps[0].objective == business.steps[0].objective
 
 
 def test_rewrite_generic_alert_query_replaces_monitor_active_alerts(caplog):
@@ -1521,6 +1593,39 @@ def test_is_context_size_error_detects_provider_messages():
     assert not is_context_size_error("connection refused")
 
 
+def test_upstream_error_distinguishes_model_and_tool_404():
+    import anthropic
+    import httpx
+    import openai
+
+    from apps.opspilot.metis.llm.agent.tool_execution_planner import ToolPlanningError, is_llm_upstream_error
+
+    response = httpx.Response(404, request=httpx.Request("POST", "https://llm.example/v1/messages"))
+    assert is_llm_upstream_error(openai.NotFoundError("not found", response=response, body=None))
+    assert is_llm_upstream_error(anthropic.NotFoundError("not found", response=response, body=None))
+    assert is_llm_upstream_error(openai.APITimeoutError(request=response.request))
+    assert not is_llm_upstream_error(RuntimeError("Deployment not found: HTTP 404"))
+    assert not is_llm_upstream_error(ToolPlanningError("工具返回 do_request_failed"))
+
+
+@pytest.mark.parametrize("transport_failure", [False, True])
+def test_compatible_model_request_failure_is_upstream(monkeypatch, transport_failure):
+    from apps.core.utils.safe_requests import SafeRequestsError
+    from apps.opspilot.metis.llm.agent.tool_execution_planner import is_llm_upstream_error
+    from apps.opspilot.metis.llm.common import anthropic_compatible_adapter as adapter
+
+    def post(*args, **kwargs):
+        if transport_failure:
+            raise SafeRequestsError("connection refused")
+        return SimpleNamespace(status_code=429, text="rate limited")
+
+    monkeypatch.setattr(adapter, "safe_post_llm_endpoint", post)
+    client = adapter.AnthropicCompatibleChatClient(model="m", api_key="k", api_base="https://llm.example")
+    with pytest.raises(ValueError, match="connection refused" if transport_failure else "rate limited") as caught:
+        client.invoke("hello")
+    assert is_llm_upstream_error(caught.value)
+
+
 def test_is_llm_upstream_error_detects_gateway_failures():
     from apps.opspilot.metis.llm.agent.tool_execution_planner import extract_llm_upstream_request_id, is_llm_upstream_error, llm_upstream_user_message
 
@@ -1648,6 +1753,33 @@ def test_classify_tool_failure_kind_separates_auth_from_retryable():
     successful_alerts = {"success": True, "data": {"items": [{"title": "HTTP 403"}, {"title": "API server 超时"}]}}
     assert classify_tool_failure_kind(successful_alerts) == TOOL_FAILURE_OTHER
     assert classify_tool_failure_kind(json.dumps(successful_alerts, ensure_ascii=False), status="success") == TOOL_FAILURE_OTHER
+    numbered_success = "     1\t" + json.dumps(
+        {"success": True, "data": {"items": [{"title": "bj-web-server-01 历史波动 401"}]}},
+        ensure_ascii=False,
+    )
+    grep_success = "/large_tool_results/call_alerts: pay-callback 历史波动 403"
+    grep_content = "/large_tool_results/call_alerts:\n  1: pay-callback 历史波动 403"
+    assert classify_tool_failure_kind(numbered_success, status="success") == TOOL_FAILURE_OTHER
+    assert not is_non_replanable_tool_failure(numbered_success, status="success")
+    assert classify_tool_failure_kind(grep_success, status="success") == TOOL_FAILURE_OTHER
+    assert not is_non_replanable_tool_failure(grep_success, status="success")
+    assert classify_tool_failure_kind(grep_content, status="success") == TOOL_FAILURE_OTHER
+    assert not is_non_replanable_tool_failure(grep_content, status="success")
+    wrapped_forbidden = {
+        "success": True,
+        "data": {"status": 403, "body": {"result": False, "message": "没有权限"}},
+    }
+    wrapped_unauthorized = {
+        "success": True,
+        "data": {"status": 401, "body": {"result": False, "message": "unauthorized"}},
+    }
+    assert classify_tool_failure_kind(wrapped_forbidden, status="success") == TOOL_FAILURE_AUTHZ
+    assert is_non_replanable_tool_failure(wrapped_forbidden, status="success")
+    assert is_tool_result_failure(wrapped_forbidden, status="success")
+    assert classify_tool_failure_kind(json.dumps(wrapped_unauthorized, ensure_ascii=False), status="success") == TOOL_FAILURE_AUTHN
+    assert is_non_replanable_tool_failure(json.dumps(wrapped_unauthorized, ensure_ascii=False), status="success")
+    assert classify_tool_failure_kind("403 Forbidden", status="success") == TOOL_FAILURE_AUTHZ
+    assert is_non_replanable_tool_failure("403 Forbidden", status="success")
     assert classify_tool_failure_kind(json.dumps(successful_alerts), status="error") == TOOL_FAILURE_AUTHZ
     assert classify_tool_failure_kind({"success": True, "error": "403 Forbidden"}) == TOOL_FAILURE_AUTHZ
     assert is_non_replanable_tool_failure('{"error": "401 Unauthorized"}')
@@ -1720,6 +1852,39 @@ def test_missing_query_params_ask_user_instead_of_cli_fallback():
     choice = ToolMessage(content="请求选项无效", name="request_user_choice", tool_call_id="c2", status="error")
     assert step_has_unasked_missing_params([missing, uvx_reply])
     assert step_has_unasked_missing_params([missing, choice])
+
+    failed_search = ToolMessage(
+        content=(
+            '{"success": true, "data": {"status": 400, "body": {"result": false, "code": "SCHEMA_INVALID", '
+            '"message": "log_group_id: 该字段是必填项。; start: 该字段是必填项。; end: 该字段是必填项。"}}}'
+        ),
+        name="openapi_http",
+        tool_call_id="search-1",
+    )
+    retry_call = AIMessage(
+        content="",
+        tool_calls=[{"id": "search-2", "name": "openapi_http", "args": {"method": "GET", "path": "log/search", "body": {"log_group_id": "default"}}}],
+    )
+    retry_ok = ToolMessage(
+        content='{"success": true, "data": {"status": 200, "body": {"result": true, "data": {"items": [], "limit": 100}}}}',
+        name="openapi_http",
+        tool_call_id="search-2",
+    )
+    failed_call = AIMessage(
+        content="",
+        tool_calls=[{"id": "search-1", "name": "openapi_http", "args": {"method": "GET", "path": "log/search"}}],
+    )
+    other_ok = ToolMessage(
+        content='{"success": true, "data": {"status": 200, "body": {"result": true, "data": {"items": []}}}}',
+        name="openapi_http",
+        tool_call_id="groups-1",
+    )
+    other_call = AIMessage(
+        content="",
+        tool_calls=[{"id": "groups-1", "name": "openapi_http", "args": {"method": "GET", "path": "log/groups"}}],
+    )
+    assert not step_has_unasked_missing_params([failed_call, failed_search, retry_call, retry_ok])
+    assert step_has_unasked_missing_params([failed_call, failed_search, other_call, other_ok])
     assert is_substitute_plan_message(uvx_reply)
     assert not is_substitute_plan_message(choice)
 
@@ -1778,6 +1943,80 @@ def test_compact_planned_execution_messages_truncates_tool_and_ai_text():
     assert len(out[1].content) <= 80
     assert messages_include_terminal_choice([out[1]])
     assert out[2].content == "keep tool call"
+
+
+def test_compact_openapi_page_keeps_later_row_titles():
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+
+    items = [
+        {
+            "alert_id": f"DRILL-{index:04d}",
+            "title": f"host-{index} 下单失败",
+            "content": "连接数据库超时，" + ("详情" * 30),
+            "status": "pending",
+            "level": "Error",
+        }
+        for index in range(20)
+    ]
+    payload = {
+        "success": True,
+        "data": {
+            "status": 200,
+            "body": {"result": True, "data": {"count": 51, "page": 1, "page_size": 20, "items": items}},
+        },
+    }
+    raw = json.dumps(payload, ensure_ascii=False)
+    assert len(raw) > 1500
+    out = compact_planned_execution_messages(
+        [ToolMessage(content=raw, tool_call_id="c1", name="openapi_http")],
+        max_tool_chars=1500,
+    )
+    parsed = json.loads(out[0].content)
+    assert len(out[0].content) <= 1500
+    assert parsed["coverage"]["total"] == 51
+    assert [row["title"] for row in parsed["index"]][:3] == [
+        "host-0 下单失败",
+        "host-1 下单失败",
+        "host-2 下单失败",
+    ]
+    assert "host-19 下单失败" in out[0].content
+
+
+def test_compact_openapi_limit_list_keeps_host_index():
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from apps.opspilot.metis.llm.agent.tool_execution_planner import compact_planned_execution_messages
+
+    items = [
+        {
+            "message": f"checkout failed on web-{index} " + ("detail " * 40),
+            "fields": {"level": "ERROR", "app": "checkout-web", "host": f"web-{index}"},
+            "truncated": False,
+            "time": "2026-12-21T10:00:00Z",
+        }
+        for index in range(100)
+    ]
+    payload = {
+        "success": True,
+        "data": {"status": 200, "body": {"result": True, "data": {"limit": 100, "items": items}}},
+    }
+    raw = json.dumps(payload, ensure_ascii=False)
+    assert len(raw) > 37200
+    out = compact_planned_execution_messages(
+        [ToolMessage(content=raw, tool_call_id="c1", name="openapi_http")],
+        max_tool_chars=37200,
+    )
+    parsed = json.loads(out[0].content)
+    assert len(out[0].content) <= 37200
+    assert parsed["coverage"]["truncated"] is True
+    assert parsed["coverage"]["limit"] == 100
+    assert [row["host"] for row in parsed["index"]] == [f"web-{index}" for index in range(100)]
 
 
 def test_compact_pod_logs_keeps_tail_error_and_forbids_retry():

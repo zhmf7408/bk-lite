@@ -383,8 +383,9 @@ def test_non_empty_success_can_query_again_with_different_args():
     ],
 )
 def test_empty_inventory_only_blocks_new_filters_within_the_same_source_and_page(monkeypatch, first, second, allowed):
+    from apps.opspilot.metis.llm.common.tool_shell import tool
     from apps.opspilot.metis.llm.middleware.tool_runtime import ToolVisibilityMiddleware
-    from apps.opspilot.metis.llm.tools.job_mgmt import tools
+    from apps.opspilot.services.job_tool_service import TARGET_SOURCE_ALIASES
 
     invoked = []
 
@@ -393,8 +394,12 @@ def test_empty_inventory_only_blocks_new_filters_within_the_same_source_and_page
         items = [] if len(invoked) == 1 else [{"id": "inventory-hit"}]
         return {"result": True, "data": {"items": items}}
 
-    monkeypatch.setattr(tools, "list_job_targets", list_page)
-    inventory = tools.job_mgmt_list_targets
+    @tool("job_mgmt_list_targets")
+    def inventory(source: str = "", cursor: str = "", os_type: str = ""):
+        """列出作业目标。"""
+        return list_page(None, source, cursor, os_type)
+
+    inventory.metadata = {"empty_result_scope": {"source": TARGET_SOURCE_ALIASES, "cursor": {}}}
     middleware = ToolVisibilityMiddleware(business_tools=[inventory], active_tools=[inventory])
 
     def run(args, messages):

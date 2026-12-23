@@ -622,7 +622,7 @@ class TurnToolGate:
         produced = meta.get("produces_resource")
         if meta.get("readOnlyHint") is True and isinstance(produced, str) and produced:
             self.produced.add(produced)
-        if name in _job_tool_names():
+        if name.startswith("job_mgmt_"):
             self.job_called = True
 
 
@@ -739,11 +739,9 @@ def _bind_plan_observer(
     return restore
 
 
-def _job_tool_names() -> frozenset[str]:
-    # 作业工具模块会拉起作业客户端，只在真正执行工具时导入。
-    from apps.opspilot.metis.llm.tools.job_mgmt import JOB_TOOL_NAMES
-
-    return JOB_TOOL_NAMES
+def _has_job_execution_tool(tools: list[Any]) -> bool:
+    names = {str(getattr(tool, "name", "") or "") for tool in tools}
+    return "openapi_http" in names or any(name.startswith("job_mgmt_") for name in names)
 
 
 def _browser_step_event_value(info: dict[str, Any]) -> dict[str, Any]:
@@ -1071,8 +1069,7 @@ def target_turn_has_no_job_tool(user_message: str, tools: list[Any]) -> bool:
     """原话命中目标机器、名单里却没有作业工具时，这一轮不能执行。"""
     if not requests_target_command(user_message):
         return False
-    names = _job_tool_names()
-    return not any(str(getattr(tool, "name", "") or "") in names for tool in tools)
+    return not _has_job_execution_tool(tools)
 
 
 class SkillSandboxTool:
@@ -1128,7 +1125,10 @@ def skill_sandbox_tools() -> list[SkillSandboxTool]:
     specs = {
         "read_file": ("读取本轮任务目录里的文件。", {"file_path": path, "offset": {"type": "integer"}, "limit": {"type": "integer"}}),
         "write_file": ("把内容写入本轮任务目录。", {"file_path": path, "content": text}),
-        "edit_file": ("替换本轮任务目录里的一段文本。", {"file_path": path, "old_string": text, "new_string": text, "replace_all": {"type": "boolean"}}),
+        "edit_file": (
+            "替换本轮任务目录里的一段文本。",
+            {"file_path": path, "old_string": text, "new_string": text, "replace_all": {"type": "boolean"}},
+        ),
         "ls": ("列出本轮任务目录。", {"path": path}),
         "glob": ("按文件名查找本轮任务目录。", {"pattern": text, "path": path}),
         "glob_search": ("按文件名查找本轮任务目录。", {"pattern": text, "path": path}),

@@ -124,6 +124,9 @@ except ImportError:
     PgvectorRag = None
 from apps.opspilot.metis.utils.template_loader import TemplateLoader
 
+# 分步图每轮模型调用会经过多个中间件节点。上限 100 时，第 12 轮后触发 GraphRecursionError。
+PLANNED_EXECUTION_RECURSION_LIMIT = 250
+
 MISSING_PARAMS_NUDGE_LOG = "event=deepagent_missing_params_nudge objective=%s error_type=%s failed_stage=%s thread_id=%s"
 MISSING_PARAMS_ABORT_LOG = "event=deepagent_missing_params_abort objective=%s error_type=%s failed_stage=%s thread_id=%s"
 _MISSING_PARAMS_ERROR_TYPE = "MissingToolParams"
@@ -757,6 +760,13 @@ def tools_invoked_in_step(messages: List[BaseMessage] | None) -> list[str]:
         if name and name not in names:
             names.append(name)
     return names
+
+
+def _resource_bound_tool(tool) -> bool:
+    metadata = getattr(tool, "metadata", None)
+    if not isinstance(metadata, dict):
+        return False
+    return bool(metadata.get("produces_resource") or metadata.get("consumes_resource"))
 
 
 def build_planned_step_end_payload(
@@ -1423,7 +1433,10 @@ class ToolsNodes(
             title: str = PydanticField(default="K8S 配置修复对比", description="报告标题（如 'K8S 配置修复对比'、'MySQL 索引优化建议'）")
             context_name: str = PydanticField(default="", description="上下文名称（如集群名、数据库实例名）")
             items: List[RepairItem] = PydanticField(default=[], description="修复项列表（可选：留空则自动从分析结果生成）")
-            target_names: List[str] = PydanticField(default=[], description="要包含的目标名称过滤列表（如 ['payment-gateway']）。留空=全部。当检查特定工作负载时必须填写，自动生成时会只保留这些目标。")
+            target_names: List[str] = PydanticField(
+                default=[],
+                description="要包含的目标名称过滤列表（如 ['payment-gateway']）。留空=全部。当检查特定工作负载时必须填写，自动生成时会只保留这些目标。",
+            )
             expected_target_count: int = PydanticField(default=0, description="预期的修复目标数量（即分析报告中有问题的目标总数）。用于校验是否遗漏，必须填写真实数量。")
             group_by: str = PydanticField(
                 default="target",

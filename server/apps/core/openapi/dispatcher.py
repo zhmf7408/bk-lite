@@ -14,15 +14,11 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 
 from django.conf import settings
+from rest_framework import serializers
 
 from apps.core.logger import openapi_logger as logger
 from apps.core.openapi.envelope import ErrorCode, fail, ok
-from apps.core.openapi.identity import (
-    CREDENTIAL_API_TOKEN,
-    CREDENTIAL_JWT,
-    CREDENTIAL_SYSTEM_TOKEN,
-    CallerIdentity,
-)
+from apps.core.openapi.identity import CREDENTIAL_API_TOKEN, CREDENTIAL_JWT, CREDENTIAL_SYSTEM_TOKEN, CallerIdentity
 from apps.core.openapi.registry import INJECT_TEAM_LIST, INJECT_TEAM_LIST_WITH_USER, INJECT_USER_INFO, Endpoint
 from apps.core.openapi.token_scope import allows_internal
 
@@ -78,7 +74,10 @@ def _build_kwargs(identity: CallerIdentity, endpoint: Endpoint, validated: dict)
 
     if endpoint.inject == INJECT_TEAM_LIST_WITH_USER:
         kwargs["team"] = list(identity.team_ids)
-        kwargs["user_info"] = {"user": identity.user, "domain": identity.domain}
+        user_info = {"user": identity.user, "domain": identity.domain}
+        if identity.credential_type == CREDENTIAL_SYSTEM_TOKEN:
+            user_info["include_children"] = bool(identity.include_children)
+        kwargs["user_info"] = user_info
         return kwargs
 
     if endpoint.inject == INJECT_USER_INFO:
@@ -89,9 +88,7 @@ def _build_kwargs(identity: CallerIdentity, endpoint: Endpoint, validated: dict)
             # 单组织收窄凭据：锚点强制取绑定/传入组织，客户端传值被覆盖
             anchor = identity.team_ids[0] if identity.team_ids else None
         if anchor is None:
-            return kwargs, fail(
-                ErrorCode.SCHEMA_INVALID, "team (organization anchor) is required"
-            )
+            return kwargs, fail(ErrorCode.SCHEMA_INVALID, "team (organization anchor) is required")
         user_info["team"] = int(anchor)
         if include_children is not None:
             user_info["include_children"] = bool(include_children)
@@ -113,24 +110,37 @@ def _call(endpoint: Endpoint, kwargs: dict):
         raise
 
 
-def dispatch(identity: CallerIdentity, endpoint: Endpoint, payload: dict):
-    if identity.credential_type != CREDENTIAL_JWT and not allows_internal(
-        identity.token_scope, endpoint.method, endpoint.path
-    ):
+OPERATION_LOG_ENTRY = "openapi"
+
+
+def _expand_comma_lists(serializer_class, payload):
+    """GET 的数组按冻结契约用逗号分隔。JSON 里的列表保持原样。"""
+    if not isinstance(payload, dict):
+        return payload
+    expanded = dict(payload)
+    for name, field in serializer_class().fields.items():
+        value = expanded.get(name)
+        if isinstance(field, serializers.ListField) and isinstance(value, str):
+            expanded[name] = [item for item in value.split(",") if item != ""]
+    return expanded
+
+
+def dispatch(identity: CallerIdentity, endpoint: Endpoint, payload: dict, source_ip=None):
+    if identity.credential_type != CREDENTIAL_JWT and not allows_internal(identity.token_scope, endpoint.method, endpoint.path):
         return fail(ErrorCode.SCOPE_DENIED, "endpoint not in token scope")
     if not _check_permission(identity, endpoint):
         return fail(ErrorCode.PERM_MISSING, "permission denied")
 
-    serializer = endpoint.serializer_class(data=payload)
+    serializer = endpoint.serializer_class(data=_expand_comma_lists(endpoint.serializer_class, payload))
     if not serializer.is_valid():
-        detail = "; ".join(
-            f"{name}: {errors[0]}" for name, errors in list(serializer.errors.items())[:5]
-        )
+        detail = "; ".join(f"{name}: {errors[0]}" for name, errors in list(serializer.errors.items())[:5])
         return fail(ErrorCode.SCHEMA_INVALID, detail or "invalid request")
 
     built = _build_kwargs(identity, endpoint, dict(serializer.validated_data))
     if isinstance(built, tuple):
         return built[1]
+    if endpoint.pass_caller:
+        built["caller"] = identity
 
     try:
         result = _call(endpoint, built)
@@ -150,4 +160,45 @@ def dispatch(identity: CallerIdentity, endpoint: Endpoint, payload: dict):
         if result.get("code") == ErrorCode.TEAM_OUT_OF_SCOPE or any(marker in message for marker in _TEAM_SCOPE_MARKERS):
             return fail(ErrorCode.TEAM_OUT_OF_SCOPE, message)
         return fail(ErrorCode.BUSINESS_REJECTED, message)
+    _write_declared_operation_log(identity, endpoint, built, result, source_ip)
     return ok(result)
+
+
+def _write_declared_operation_log(identity: CallerIdentity, endpoint: Endpoint, kwargs: dict, result, source_ip):
+    """业务成功后按端点声明写一条。超时、异常和 result:false 不会进入这里。"""
+    spec = getattr(endpoint, "operation_log", None)
+    if spec is None:
+        return None
+    from apps.system_mgmt.models.operation_log import OperationLog
+    from apps.system_mgmt.utils.operation_log_utils import persist_operation_log, record_operation_log_failure
+
+    try:
+        described = spec.describe(kwargs, result) if spec.describe else {}
+        if not isinstance(described, dict):
+            described = {}
+        extra = described.get("detail")
+        if not isinstance(extra, dict):
+            extra = {}
+        detail = {
+            **extra,
+            "entry": OPERATION_LOG_ENTRY,
+            "credential_type": identity.credential_type,
+            "token_id": identity.token_id,
+            "caller_system": identity.caller_system,
+        }
+        return persist_operation_log(
+            username=identity.user or "",
+            source_ip=source_ip or "0.0.0.0",
+            app=endpoint.permission_app,
+            action_type=spec.action,
+            summary=spec.summary,
+            domain=identity.domain or "domain.com",
+            target_type=described.get("target_type") or "",
+            target_id=described.get("target_id") or "",
+            target_name=described.get("target_name") or "",
+            detail=detail,
+            outcome=OperationLog.OUTCOME_SUCCESS,
+        )
+    except Exception as exc:
+        record_operation_log_failure(exc)
+        return None

@@ -4,9 +4,16 @@ from types import SimpleNamespace
 import pytest
 
 from apps.opspilot.metis.llm.common.chat_message import ToolMessage
+from apps.opspilot.metis.llm.common.tool_shell import tool
 from apps.opspilot.metis.llm.middleware.job_confirmation import JOB_TOOL, ToolCallReplayMiddleware
-from apps.opspilot.metis.llm.tools.job_mgmt.tools import job_mgmt_run_custom
 from apps.opspilot.services.job_tool_service import job_followup_receipt
+
+
+@tool(JOB_TOOL)
+def job_mgmt_run_custom(script_content: str = ""):
+    """旧作业执行名，仅用于回放中间件。"""
+    return script_content
+
 
 SCOPE = {"target_source": "manual", "target_ids": "19"}
 QUERY = "componentctl status widget"

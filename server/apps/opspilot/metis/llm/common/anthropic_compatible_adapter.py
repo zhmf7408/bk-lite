@@ -45,6 +45,10 @@ _ANTHROPIC_VERSION = "2023-06-01"
 ANTHROPIC_INVALID_API_KEY_ERROR = "API Key 无效"
 
 
+class AnthropicCompatibleError(ValueError):
+    """请求兼容模型端点失败，供同时执行工具和模型的调用方识别来源。"""
+
+
 def normalize_anthropic_compatible_api_base(api_base: str, vendor_type: str = "") -> str:
     """Normalize vendor Anthropic-compatible base URLs.
 
@@ -204,7 +208,7 @@ class AnthropicCompatibleAdapter:
         """POST a minimal request to verify the endpoint is reachable.
 
         Raises:
-            ValueError: if the API key is invalid or the request fails.
+            AnthropicCompatibleError: if the API key is invalid or the request fails.
         """
         url = normalize_messages_url(api_base)
         headers = build_anthropic_headers(api_key)
@@ -223,12 +227,12 @@ class AnthropicCompatibleAdapter:
 
     @staticmethod
     def _raise_for_error(response) -> None:
-        """Raise ValueError for non-2xx responses."""
+        """Raise AnthropicCompatibleError for non-2xx responses."""
         if response.status_code == 401:
-            raise ValueError(ANTHROPIC_INVALID_API_KEY_ERROR)
+            raise AnthropicCompatibleError(ANTHROPIC_INVALID_API_KEY_ERROR)
         if response.status_code >= 400:
             error_msg = response.text[:200] if response.text else f"HTTP {response.status_code}"
-            raise ValueError(f"API 连接失败: {error_msg}")
+            raise AnthropicCompatibleError(f"API 连接失败: {error_msg}")
 
 
 class AnthropicCompatibleChatClient(BaseChatModel):
